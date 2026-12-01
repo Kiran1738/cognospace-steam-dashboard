@@ -175,8 +175,8 @@ with title_col:
 # ── Main Navigation Tabs ──
 tab_generate, tab_guide, tab_about = st.tabs([
     "📊 Generate Monthly Report",
-    "📖 Teacher Guide & Sample Template",
-    "🏢 About CognoSpace & This Report",
+    "📖 Educator Guide & Sample Template",
+    "🏢 About CognoSpace",
 ])
 
 # ══════════════════════════════════════════════════════════════
@@ -228,8 +228,8 @@ with tab_generate:
             help="Displayed on the top-left corner of the dashboard.",
         )
 
-    with st.expander("📸 Optional: Upload Grade-Wise Activity Photos (Generates Page 2 Gallery)"):
-        st.caption("Upload classroom photos for each grade. If skipped, a clean 1-page executive report is generated.")
+    with st.expander("📸: Upload Grade-Wise Activity Photos"):
+        st.caption("Upload classroom photos for each grade. If skipped, a clean 1-page executive report is only generated.")
         grade_photo_uploads = {}
         if selected_grades:
             photo_cols = st.columns(3)
@@ -245,7 +245,7 @@ with tab_generate:
     st.divider()
     st.markdown('<div class="step-badge">STEP 3 OF 3</div>', unsafe_allow_html=True)
 
-    if st.button("🚀 Generate Official Dashboard PDF", type="primary", use_container_width=True):
+    if st.button("🚀 CognoSpace Monthly Report", type="primary", use_container_width=True):
         if not school_name.strip() or not school_location.strip():
             st.error("⚠️ Please enter both the **School Name** and **City / Location** in Step 1.")
         elif not uploaded_excel:
