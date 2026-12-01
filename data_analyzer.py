@@ -1,0 +1,1055 @@
+"""
+Analyse school_feedback.xlsx and build metrics for the STEAM report.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter, defaultdict
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+ROMAN_GRADES = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
+ROMAN_TO_NUM = {g: i + 1 for i, g in enumerate(ROMAN_GRADES)}
+
+
+SUB_MODULE_COLORS = [
+    "#27AE60", "#F39C12", "#1E88E5", "#9C27B0",
+    "#E53935", "#00ACC1", "#FF5A8A", "#8E44AD",
+    "#5C6CE5", "#FF9800",
+]
+
+# Distinct colors for pie/fallback charts (avoids duplicating MODULE_COLOR_MAP colors)
+MODULE_COLORS = [
+    "#00ACC1", "#E91E63", "#2E7D32", "#FF5722",
+    "#3F51B5", "#00897B", "#D81B60", "#558B2F",
+    "#6D4C41", "#546E7A",
+]
+
+# Consistent color mapping for the 4 core modules
+MODULE_COLOR_MAP = {
+    "Conceptual": "#9C27B0",              # Purple
+    "Robotics & Engineering": "#4169E1",  # Royal Blue
+    "Technology": "#404040",              # Dark Charcoal Gray
+    "Life Skills": "#FFA500",             # Orange
+}
+
+# Fallback colors for any unrecognized 5th+ module (strictly distinct from MODULE_COLOR_MAP)
+FALLBACK_MODULE_COLORS = ["#00ACC1", "#E91E63", "#2E7D32", "#FF5722", "#3F51B5"]
+
+BAR_COLORS = [
+    "#7AC943", "#7AC943", "#7AC943",
+    "#C9A400", "#F5A000", "#F5A000", "#F5A000", "#F5A000",
+    "#4E73A8", "#4E73A8",
+]
+
+DONE_PATTERN = re.compile(r"done.{0,3}?(\d{1,2}/\d{1,2}/\d{4})", re.IGNORECASE)
+
+
+def _grade_sort_key(grade: str) -> int:
+    g = str(grade).strip().upper()
+    return ROMAN_TO_NUM.get(g, 999)
+
+
+def _grade_to_number(grade: str) -> str:
+    """Convert Roman grade label to Arabic numeral for display."""
+    g = str(grade).strip().upper()
+    return str(ROMAN_TO_NUM.get(g, g))
+
+
+def _format_grade_range(grades: list[dict[str, Any]]) -> str:
+    """Format grade span as Arabic numerals, e.g. '2-9'."""
+    if not grades:
+        return "—"
+    if len(grades) == 1:
+        return _grade_to_number(grades[0]["grade"])
+    return f"{_grade_to_number(grades[0]['grade'])}-{_grade_to_number(grades[-1]['grade'])}"
+
+
+def _covered_sub_modules_for_grade(
+    grade: str,
+    lessons: list[dict[str, Any]],
+    activities_df: pd.DataFrame,
+) -> str:
+    """Sub Modules actually delivered for a grade — not the full curriculum list."""
+    sub_modules: set[str] = set()
+
+    grade_acts = activities_df[activities_df["Class"] == grade]
+    for sub_module in grade_acts["Sub Module"].tolist():
+        normalized = _normalize_sub_module(sub_module)
+        if normalized:
+            sub_modules.add(normalized)
+
+    if not sub_modules:
+        for lesson in lessons:
+            sub_domain = _normalize_sub_module(lesson.get("sub_domain", ""))
+            if not sub_domain:
+                continue
+            if any(DONE_PATTERN.search(status) for status in lesson.get("sections", {}).values()):
+                sub_modules.add(sub_domain)
+
+    return ", ".join(sorted(sub_modules)) if sub_modules else "—"
+
+
+def _normalize_grade(grade: Any) -> str:
+    if pd.isna(grade):
+        return ""
+    g = str(grade).strip().upper()
+    g = re.sub(r"^GRADE\s*", "", g, flags=re.I)
+    return g
+
+
+def _find_column(df: pd.DataFrame, *candidates: str) -> str | None:
+    for c in candidates:
+        if c in df.columns:
+            return c
+    return None
+
+
+def _normalize_sub_module(sub_module: Any) -> str:
+    if pd.isna(sub_module):
+        return ""
+    value = str(sub_module)
+    # Normalize non-standard spaces and repeated whitespace
+    value = value.replace("\u00A0", " ")
+    value = re.sub(r"\s+", " ", value).strip()
+    if not value:
+        return ""
+
+    low = value.lower()
+    # Keyword normalization for common sub-module typos/spacing variations
+    if "augument" in low or ("augment" in low and "real" in low):
+        return "Augmented Reality"
+    if "virtual" in low and "real" in low:
+        return "Virtual Reality"
+    if "data science" in low or re.search(r"\bai\b|\bal\b", low):
+        if "data" in low:
+            return "Data Science & AI"
+    if "sci" in low and "tech" in low and "toy" in low:
+        return "Sci-Tech Toys"
+    if "financial" in low and "lit" in low:
+        return "Financial Literacy"
+    if "personality" in low and "dev" in low:
+        return "Personality Development"
+    if "3d" in low and "print" in low:
+        return "3D Printing"
+    if "app" in low and "dev" in low:
+        return "App Development"
+
+    return value
+
+
+def _canonicalize_module_name(value: Any, known: dict[str, str] | None = None) -> str:
+    """Keyword-based module normalization so spacing, '&'/'and', singular/plural,
+    or minor spelling variations always resolve to the exact canonical module key."""
+    if pd.isna(value):
+        return ""
+    cleaned = re.sub(r"\s+", " ", str(value).replace("\u00A0", " ")).strip()
+    if not cleaned:
+        return ""
+
+    target = cleaned.lower()
+
+    # Keyword rules covering all spacing, '&'/'and', and typo variations
+    if "robot" in target or "engineer" in target or "engg" in target:
+        return "Robotics & Engineering"
+    if "life" in target and "skill" in target:
+        return "Life Skills"
+    if "concept" in target:
+        return "Conceptual"
+    if "tech" in target:
+        return "Technology"
+
+    if known:
+        for canonical in known:
+            if canonical.lower() == target:
+                return canonical
+
+    return cleaned
+
+
+def _normalize_activity(activity: Any) -> str:
+    if pd.isna(activity):
+        return ""
+    return re.sub(r"\s+", " ", str(activity).strip()).lower()
+
+
+def _activity_dedupe_key(row: pd.Series) -> tuple[str, str]:
+    """Unique activity per grade: same lesson across sections counts once."""
+    grade = str(row.get("Class", "")).strip().upper()
+    activity = _normalize_activity(row.get("Activity Performed", ""))
+    if activity:
+        return grade, activity
+    domain = _normalize_sub_module(row.get("Sub Module", ""))
+    return grade, domain.lower()
+
+
+def _dedupe_activities(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop section-level duplicates; keep earliest dated row per grade+activity."""
+    if df.empty:
+        return df.copy()
+
+    work = df.copy()
+    work["_activity_key"] = work.apply(_activity_dedupe_key, axis=1)
+    work = work.sort_values("Date", na_position="last")
+    deduped = work.drop_duplicates(subset=["_activity_key"], keep="first")
+    return deduped.drop(columns=["_activity_key"])
+
+
+def _darken_color(hex_color: str) -> str:
+    """Darken a hex color by reducing each component by ~30%"""
+    hex_color = hex_color.lstrip("#")
+    r = int(hex_color[0:2], 16)
+    g = int(hex_color[2:4], 16)
+    b = int(hex_color[4:6], 16)
+    # Darken by 30%
+    r = max(0, int(r * 0.7))
+    g = max(0, int(g * 0.7))
+    b = max(0, int(b * 0.7))
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def _parse_done_date(value: str) -> datetime | None:
+    match = DONE_PATTERN.search(str(value))
+    if not match:
+        return None
+    try:
+        return datetime.strptime(match.group(1), "%d/%m/%Y")
+    except ValueError:
+        return None
+
+
+def _percentages(
+    counts: dict[str, int], total: int, colors: list[str] = SUB_MODULE_COLORS, max_items: int = 8
+) -> list[dict[str, Any]]:
+    if total <= 0:
+        return []
+
+    sorted_items = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
+
+    # If total categories exceed max_items (8), keep Top 7 and sum the rest into "Others"
+    if len(sorted_items) > max_items:
+        top_items = sorted_items[:max_items - 1]
+        other_count = sum(count for _, count in sorted_items[max_items - 1:])
+        top_items.append(("Others", other_count))
+        items = top_items
+    else:
+        items = sorted_items
+
+    result = []
+    used = 0
+    for idx, (name, count) in enumerate(items):
+        pct = round((count / total) * 100)
+        if idx == len(items) - 1:
+            pct = max(0, 100 - used)
+        used += pct
+
+        # Muted neutral gray for "Others" so it doesn't distract from core modules
+        color = "#B0BEC5" if name == "Others" else colors[idx % len(colors)]
+
+        result.append({
+            "name": name,
+            "count": count,
+            "percent": pct,
+            "color": color,
+        })
+    return result
+
+
+def _conic_gradient(segments: list[dict[str, Any]]) -> str:
+    if not segments:
+        return "conic-gradient(#E8EEF7 0deg 360deg)"
+    parts = []
+    start = 0.0
+    for seg in segments:
+        end = start + (seg["percent"] * 3.6)
+        parts.append(f"{seg['color']} {start:.1f}deg {end:.1f}deg")
+        start = end
+    if start < 360:
+        parts.append(f"#E8EEF7 {start:.1f}deg 360deg")
+    return f"conic-gradient({', '.join(parts)})"
+
+
+class SteamDataAnalyzer:
+    def __init__(self, excel_path: str | Path, config: dict[str, Any] | None = None):
+        self.excel_path = Path(excel_path)
+        self.config = config or {}
+        self.grade_sheets = self.config.get("grade_sheets", ROMAN_GRADES)
+        self.feedback_sheet = self.config.get("feedback_sheet", "Feedback")
+        self.date_from = self.config.get("date_from", "")
+        self.date_to = self.config.get("date_to", "")
+        self.academic_year_start_month = int(self.config.get("academic_year_start_month", 4))
+        if not 1 <= self.academic_year_start_month <= 12:
+            raise ValueError("academic_year_start_month must be between 1 and 12")
+
+        self._report_start: pd.Timestamp | None = None
+        self._report_end: pd.Timestamp | None = None
+        self._academic_year_start: pd.Timestamp | None = None
+        self._academic_months: list[tuple[int, int, str]] = []
+
+        self._feedback: pd.DataFrame | None = None
+        self._conducted: pd.DataFrame | None = None
+        self._ytd_conducted: pd.DataFrame | None = None
+        self._no_shows: pd.DataFrame | None = None
+        self._activities: pd.DataFrame | None = None
+        self._ytd_activities: pd.DataFrame | None = None
+        self._grade_data: dict[str, list[dict[str, Any]]] = {}
+        self.has_feedback_module_col: bool = False
+
+    def _parse_config_date(self, value: str, label: str) -> pd.Timestamp | None:
+        if not value:
+            return None
+        try:
+            return pd.to_datetime(value, dayfirst=True).normalize()
+        except Exception as exc:
+            raise ValueError(f"Invalid {label}: {value!r}") from exc
+
+    def _set_reporting_periods(self) -> None:
+        self._report_start = self._parse_config_date(self.date_from, "date_from")
+        self._report_end = self._parse_config_date(self.date_to, "date_to")
+        if self._report_start is None or self._report_end is None:
+            raise ValueError("date_from and date_to are required for report generation")
+        if self._report_start > self._report_end:
+            raise ValueError("date_from must be on or before date_to")
+
+        year = self._report_end.year
+        if self._report_end.month < self.academic_year_start_month:
+            year -= 1
+        self._academic_year_start = pd.Timestamp(year=year, month=self.academic_year_start_month, day=1)
+
+        self._academic_months = []
+        for offset in range(12):
+            month_index = self.academic_year_start_month - 1 + offset
+            month_year = self._academic_year_start.year + month_index // 12
+            month = month_index % 12 + 1
+            label = pd.Timestamp(year=month_year, month=month, day=1).strftime("%b")
+            self._academic_months.append((month_year, month, label))
+
+    @property
+    def academic_month_labels(self) -> list[str]:
+        return [label for _, _, label in self._academic_months]
+
+    @property
+    def academic_year_start(self) -> pd.Timestamp:
+        if self._academic_year_start is None:
+            self._set_reporting_periods()
+        return self._academic_year_start
+
+    def _apply_date_filter(self, df: pd.DataFrame, from_date: bool = True, to_date: bool = True) -> pd.DataFrame:
+        if df.empty or "Date" not in df.columns:
+            return df.copy()
+        
+        filtered = df.copy()
+        
+        if from_date and self.date_from:
+            try:
+                from_dt = pd.to_datetime(self.date_from, dayfirst=True)
+                filtered = filtered[filtered["Date"] >= from_dt]
+            except Exception:
+                pass
+        
+        if to_date and self.date_to:
+            try:
+                to_dt = pd.to_datetime(self.date_to, dayfirst=True)
+                filtered = filtered[filtered["Date"] <= to_dt]
+            except Exception:
+                pass
+        
+        return filtered
+
+    def load(self) -> None:
+        if not self.excel_path.exists():
+            raise FileNotFoundError(f"Excel file not found: {self.excel_path}")
+
+        self._feedback = pd.read_excel(
+            self.excel_path,
+            sheet_name=self.feedback_sheet,
+        )
+        self._prepare_feedback()
+        self._parse_grade_sheets()
+
+    def _prepare_feedback(self) -> None:
+        df = self._feedback.copy()
+        df.columns = [str(c).strip() for c in df.columns]
+        df["Class"] = df["Class"].apply(_normalize_grade)
+        raw_dates = df["Date"].copy()
+
+        def coerce_date(value: Any) -> pd.Timestamp | pd.NaT:
+            if pd.isna(value):
+                return pd.NaT
+            if isinstance(value, pd.Timestamp):
+                return value.normalize()
+            if isinstance(value, datetime):
+                return pd.Timestamp(value).normalize()
+            text = str(value).strip()
+            for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d"):
+                try:
+                    return pd.Timestamp(datetime.strptime(text, fmt)).normalize()
+                except ValueError:
+                    continue
+            try:
+                return pd.to_datetime(value, errors="coerce").normalize()
+            except Exception:
+                return pd.NaT
+
+        df["Date"] = raw_dates.map(coerce_date)
+        self.invalid_date_count = int(raw_dates.notna().sum() - df["Date"].notna().sum())
+
+        # Feedback sheet may use the new "Sub Module" header or the older "Sub Domain" header.
+        sub_module_col = _find_column(df, "Sub Module", "Sub Domain")
+        if sub_module_col is None:
+            raise KeyError(
+                "Feedback sheet must contain a 'Sub Module' (or legacy 'Sub Domain') column."
+            )
+        if sub_module_col != "Sub Module":
+            df = df.rename(columns={sub_module_col: "Sub Module"})
+        df["Sub Module"] = df["Sub Module"].apply(_normalize_sub_module)
+
+        # Canonicalize activity-level "Module" column via keyword matching
+        self.has_feedback_module_col = "Module" in df.columns
+        if self.has_feedback_module_col:
+            df["Module"] = df["Module"].apply(lambda m: _canonicalize_module_name(m, MODULE_COLOR_MAP))
+
+        self._set_reporting_periods()
+        conducted_flag = df["Class Conducted (1=YES, 0=NO)"] == 1
+
+        # Monthly dataset: strictly the configured reporting month/window.
+        self._conducted = self._apply_date_filter(df[conducted_flag].copy())
+        raw_activities = self._apply_date_filter(df[
+            conducted_flag & (df["Sub Module"] != "")
+        ].copy())
+        self._activities = _dedupe_activities(raw_activities)
+
+        # YTD dataset: current academic year start through report end.
+        ytd = df[conducted_flag & df["Date"].notna()].copy()
+        ytd = ytd[(ytd["Date"] >= self._academic_year_start) & (ytd["Date"] <= self._report_end)]
+        self._ytd_conducted = ytd
+        raw_ytd_activities = ytd[ytd["Sub Module"] != ""].copy()
+        self._ytd_activities = _dedupe_activities(raw_ytd_activities)
+
+        # Monthly No-Shows (Class Conducted == 0 within the reporting month)
+        no_show_flag = df["Class Conducted (1=YES, 0=NO)"] == 0
+        self._no_shows = self._apply_date_filter(df[no_show_flag].copy())
+
+    def _parse_grade_sheets(self) -> None:
+        xl = pd.ExcelFile(self.excel_path)
+        for grade in self.grade_sheets:
+            if grade not in xl.sheet_names:
+                self._grade_data[grade] = []
+                continue
+
+            raw = pd.read_excel(self.excel_path, sheet_name=grade, header=None)
+            lessons: list[dict[str, Any]] = []
+
+            for row_idx in range(2, len(raw)):
+                row = raw.iloc[row_idx]
+                sub_domain = _normalize_sub_module(row.iloc[1] if len(row) > 1 else "")
+                lesson = str(row.iloc[2]).strip() if len(row) > 2 and pd.notna(row.iloc[2]) else ""
+                if not sub_domain and not lesson:
+                    continue
+
+                sections: dict[str, str] = {}
+                for col_idx in range(3, len(row)):
+                    header = str(raw.iloc[1, col_idx]).strip() if col_idx < len(raw.columns) else ""
+                    if not header or header.lower() == "nan":
+                        header = f"S{col_idx - 2}"
+                    val = row.iloc[col_idx]
+                    if pd.notna(val) and str(val).strip():
+                        sections[header] = str(val).strip()
+
+                if sub_domain or lesson or sections:
+                    raw_mod = row.iloc[0] if pd.notna(row.iloc[0]) else ""
+                    lessons.append({
+                        "module": _canonicalize_module_name(raw_mod, MODULE_COLOR_MAP),
+                        "sub_domain": sub_domain,
+                        "lesson": lesson,
+                        "sections": sections,
+                    })
+
+            self._grade_data[grade] = lessons
+
+    @property
+    def activities(self) -> pd.DataFrame:
+        return self._activities
+
+    def grades_in_data(self) -> list[str]:
+        """Grades that appear in feedback or grade sheets."""
+        grades = set()
+        if self._activities is not None:
+            grades.update(self._activities["Class"].unique())
+        for grade, lessons in self._grade_data.items():
+            if lessons:
+                grades.add(grade)
+        return sorted(
+            [g for g in grades if g in ROMAN_GRADES],
+            key=_grade_sort_key,
+        )
+
+    def all_display_grades(self) -> list[str]:
+        """Grades from first to last that have any activity or curriculum data."""
+        active = self.grades_in_data()
+        if not active:
+            return ROMAN_GRADES[:1]
+        first_num = min(_grade_sort_key(g) for g in active)
+        last_num = max(_grade_sort_key(g) for g in active)
+        return [
+            g for g in ROMAN_GRADES
+            if first_num <= _grade_sort_key(g) <= last_num
+        ]
+
+    def _get_module_color(self, module_name: str, fallback_idx: int = 0) -> str:
+        """Resolve module color via keyword canonicalization with collision-free fallback."""
+        canon = _canonicalize_module_name(module_name, MODULE_COLOR_MAP)
+        if canon in MODULE_COLOR_MAP:
+            return MODULE_COLOR_MAP[canon]
+        return FALLBACK_MODULE_COLORS[fallback_idx % len(FALLBACK_MODULE_COLORS)]
+
+    def compute_metrics(self) -> dict[str, Any]:
+        if self._feedback is None:
+            self.load()
+
+        activities_df = self._activities
+        conducted_df = self._conducted
+        ytd_activities_df = self._ytd_activities
+        ytd_conducted_df = self._ytd_conducted
+
+        total_activities = len(activities_df)
+        total_sessions = len(conducted_df)
+        total_no_shows = len(self._no_shows) if self._no_shows is not None else 0
+        total_cumulative_activities = len(ytd_activities_df)
+        total_cumulative_sessions = len(ytd_conducted_df)
+        grades_list = self.grades_in_data()
+        display_grades = self.all_display_grades()
+
+        # Sub Module distribution from conducted activities
+        sub_module_counts = Counter(activities_df["Sub Module"].tolist())
+        sub_module_segments = _percentages(dict(sub_module_counts), total_activities)
+        donut_style = _conic_gradient(sub_module_segments)
+
+        # Module distribution — prefer the activity-level "Module" column from the 
+        # Feedback sheet (accurate, matches deduped conducted activities); fall back
+        # to the curriculum-sheet "Module" column (older workbooks) if it's absent.
+        feedback_module_counts: Counter[str] = Counter()
+        if self.has_feedback_module_col:
+            feedback_module_counts = Counter(
+                _canonicalize_module_name(v, MODULE_COLOR_MAP)
+                for v in activities_df["Module"].tolist() if v
+            )
+        
+        # Calculate module data per grade for stacked bar chart
+        grade_module_data = []
+        all_modules: set[str] = set()
+        if self.has_feedback_module_col:
+            all_modules.update(
+                _canonicalize_module_name(v, MODULE_COLOR_MAP)
+                for v in activities_df["Module"].tolist() if v
+            )
+        
+        # Assign consistent, collision-free colors to all modules
+        module_color_assignment: dict[str, str] = {}
+        fallback_index = 0
+        for module in sorted(all_modules):
+            canon = _canonicalize_module_name(module, MODULE_COLOR_MAP)
+            if canon in MODULE_COLOR_MAP:
+                module_color_assignment[canon] = MODULE_COLOR_MAP[canon]
+            else:
+                module_color_assignment[canon] = FALLBACK_MODULE_COLORS[
+                    fallback_index % len(FALLBACK_MODULE_COLORS)
+                ]
+                fallback_index += 1
+
+        # For each grade, get module counts
+        for grade in display_grades:
+            grade_acts = activities_df[activities_df["Class"] == grade]
+            module_counts_for_grade: Counter[str] = Counter()
+            if self.has_feedback_module_col:
+                module_counts_for_grade = Counter(
+                    _canonicalize_module_name(v, MODULE_COLOR_MAP)
+                    for v in grade_acts["Module"].tolist() if v
+                )
+            
+            sorted_modules = sorted(
+                module_counts_for_grade.keys(),
+                key=lambda x: (-module_counts_for_grade[x], x),
+            )
+            
+            grade_module_data.append({
+                "grade": grade,
+                "modules": [
+                    {
+                        "name": module,
+                        "count": module_counts_for_grade[module],
+                        "color": module_color_assignment.get(module, "#00ACC1"),
+                    }
+                    for module in sorted_modules
+                ],
+            })
+
+        # Grade-wise from feedback
+        feedback_by_grade = activities_df.groupby("Class").size().to_dict()
+        sessions_by_grade = conducted_df.groupby("Class").size().to_dict()
+        feedback_by_grade_all_up_to = ytd_activities_df.groupby("Class").size().to_dict()
+        sessions_by_grade_all_up_to = ytd_conducted_df.groupby("Class").size().to_dict()
+
+        # Grade-wise from curriculum sheets
+        grade_rows = []
+        total_planned_all = 0
+        total_completed_all = 0
+        total_cumulative_planned_all = 0
+        total_cumulative_completed_all = 0
+        monthly_activities: Counter[str] = Counter()
+        monthly_sessions: Counter[str] = Counter()
+        curriculum_module_counts: Counter[str] = Counter()
+
+        for grade in display_grades:
+            lessons = self._grade_data.get(grade, [])
+            planned = 0
+            completed = 0
+
+            for lesson in lessons:
+                # Count each lesson once per grade, not once per section.
+                planned += 1
+                lesson_done = False
+                for status in lesson["sections"].values():
+                    if DONE_PATTERN.search(status):
+                        lesson_done = True
+                        break
+
+                if lesson_done:
+                    completed += 1
+                    if not self.has_feedback_module_col:
+                        module_name = _canonicalize_module_name(
+                            lesson.get("module") or "", MODULE_COLOR_MAP
+                        )
+                        if module_name:
+                            curriculum_module_counts[module_name] += 1
+
+            completed_this_month = 0
+            report_month_key = (self._report_end.year, self._report_end.month)
+            for lesson in lessons:
+                month_counts = {}
+                for status in lesson["sections"].values():
+                    done_date = _parse_done_date(status)
+                    if done_date:
+                        key = (done_date.year, done_date.month)
+                        month_counts[key] = month_counts.get(key, 0) + 1
+                if not month_counts:
+                    continue
+                max_count = max(month_counts.values())
+                tied_months = [k for k, v in month_counts.items() if v == max_count]
+                majority_month = max(tied_months)  # tie-break: most recent month among ties
+                if majority_month == report_month_key:
+                    completed_this_month += 1
+
+            fb_acts = int(feedback_by_grade.get(grade, 0))
+            fb_sessions = int(sessions_by_grade.get(grade, 0))
+            fb_acts_all_up_to = int(feedback_by_grade_all_up_to.get(grade, 0))
+            fb_sessions_all_up_to = int(sessions_by_grade_all_up_to.get(grade, 0))
+
+            total_act = fb_acts if self._feedback is not None else completed
+            completed_act = completed_this_month
+            planned_act = planned
+
+            completion_pct = (
+                round((completed_act / planned_act) * 100)
+                if planned_act > 0
+                else 0
+            )
+            cumulative_total_act = fb_acts_all_up_to if fb_acts_all_up_to else completed
+            cumulative_completed_act = completed
+            cumulative_planned_act = planned
+
+            cumulative_completion_pct = (
+                round((cumulative_completed_act / cumulative_planned_act) * 100)
+                if cumulative_planned_act > 0
+                else 0
+            )
+
+            grade_rows.append({
+                "grade": grade,
+                "total": total_act,
+                "cumulative_total": fb_acts_all_up_to,
+                "cumulative_sessions": fb_sessions_all_up_to,
+                "completed": completed_act,
+                "completion": min(100, completion_pct),
+                "cumulative_completion": min(100, cumulative_completion_pct),
+                "year_planned": planned,
+                "sub_modules": _covered_sub_modules_for_grade(grade, lessons, activities_df),
+            })
+
+            total_planned_all += planned_act
+            total_completed_all += completed_act
+            total_cumulative_planned_all += cumulative_planned_act
+            total_cumulative_completed_all += cumulative_completed_act
+
+        # Only count grades with at least one activity/session
+        active_grade_rows = [r for r in grade_rows if r["total"] > 0 or r["completed"] > 0]
+        total_grades = len(active_grade_rows) if active_grade_rows else len(grade_rows)
+
+        range_grades = active_grade_rows if active_grade_rows else grade_rows
+        grades_range = _format_grade_range(range_grades)
+
+        active_cumulative_grade_rows = [
+            r for r in grade_rows if r["cumulative_total"] > 0 or r["cumulative_sessions"] > 0
+        ]
+        total_cumulative_grades = (
+            len(active_cumulative_grade_rows) if active_cumulative_grade_rows else len(grade_rows)
+        )
+        cumulative_range_rows = active_cumulative_grade_rows if active_cumulative_grade_rows else grade_rows
+        cumulative_grades_range = _format_grade_range(cumulative_range_rows)
+
+        # Monthly from deduplicated feedback activity dates
+        for _, row in activities_df.iterrows():
+            if pd.notna(row["Date"]):
+                monthly_activities[row["Date"].strftime("%b")] += 1
+        for _, row in conducted_df.iterrows():
+            if pd.notna(row["Date"]):
+                monthly_sessions[row["Date"].strftime("%b")] += 1
+                
+        # YTD monthly sessions are keyed by (year, month), so calendar years can never mix.
+        monthly_sessions_ytd = Counter()
+        for _, row in ytd_conducted_df.iterrows():
+            if pd.notna(row["Date"]):
+                key = (row["Date"].year, row["Date"].month)
+                monthly_sessions_ytd[key] += 1
+
+        # Overall completion
+        if total_planned_all > 0:
+            completion_rate = min(100, round((total_completed_all / total_planned_all) * 100))
+        elif total_sessions > 0:
+            completion_rate = min(
+                100,
+                round((total_activities / total_sessions) * 100),
+            )
+        else:
+            completion_rate = 0
+
+        if total_cumulative_planned_all > 0:
+            cumulative_completion_rate = min(
+                100,
+                round((total_cumulative_completed_all / total_cumulative_planned_all) * 100),
+            )
+        elif total_cumulative_sessions > 0:
+            cumulative_completion_rate = min(
+                100,
+                round((total_cumulative_activities / total_cumulative_sessions) * 100),
+            )
+        else:
+            cumulative_completion_rate = 0
+
+        display_rows = grade_rows
+
+        # Bar chart (all grades)
+        all_values = []
+        for r in display_rows:
+            all_values.append(r["total"])
+            all_values.append(r["cumulative_total"])
+            all_values.append(r["year_planned"])
+        max_bar = max(all_values) if all_values else 1
+        # Round up max_bar to nearest multiple of 5 for better grid alignment
+        if max_bar > 0:
+            max_bar = ((max_bar + 4) // 5) * 5
+            if max_bar < 10:
+                max_bar = 10  # Minimum scale
+
+        bar_chart = []
+        for idx, row in enumerate(display_rows):
+            # First bar: monthly activities count
+            bar_chart.append({
+                "grade": row["grade"],
+                "value": row["total"],
+                "type": "monthly",
+                "height_px": max(6, round((row["total"] / max_bar) * 120)),
+                "color": BAR_COLORS[idx % len(BAR_COLORS)],
+            })
+            # Second bar: cumulative till date total activities count
+            bar_chart.append({
+                "grade": row["grade"],
+                "value": row["cumulative_total"],
+                "type": "cumulative",
+                "height_px": max(6, round((row["cumulative_total"] / max_bar) * 120)),
+                "color": _darken_color(BAR_COLORS[idx % len(BAR_COLORS)]),
+            })
+            # Third bar: full-year planned lesson target
+            bar_chart.append({
+                "grade": row["grade"],
+                "value": row["year_planned"],
+                "type": "planned",
+                "height_px": max(6, round((row["year_planned"] / max_bar) * 120)),
+                "color": "#B0BEC5",
+            })
+        # Monthly line chart: academic-year sequence is generated from the school's start month.
+        academic_month_labels = self.academic_month_labels
+        act_series = [monthly_activities.get(m, 0) for m in academic_month_labels]
+        sess_series = [
+            int(monthly_sessions_ytd.get((year, month), 0))
+            for year, month, _label in self._academic_months
+        ]
+
+        cumulative_sess = []
+        running_total = 0
+        for year, month, _label in self._academic_months:
+            running_total += int(monthly_sessions_ytd.get((year, month), 0))
+            cumulative_sess.append(running_total)
+
+        # The report ends at the configured report month, not at the last observed data point.
+        report_key = (self._report_end.year, self._report_end.month)
+        last_month_idx = next(
+            (i for i, (year, month, _label) in enumerate(self._academic_months) if (year, month) == report_key),
+            len(self._academic_months) - 1,
+        )
+        
+        avg_monthly = sum(act_series) / max(1, sum(1 for v in act_series if v > 0))
+        target_series = [round(avg_monthly * 1.1) if avg_monthly else 0] * 12
+        if max(act_series) > 0:
+            target_series = [max(act_series) + 2] * 12
+
+        max_line = max(max(act_series), max(sess_series), max(cumulative_sess), max(target_series), 1)
+        # Round up max_line to nearest multiple of 10 for better grid alignment
+        # But ensure it's at least the max cumulative value
+        if max_line > 0:
+            max_line = max(max_line, max(cumulative_sess))
+            max_line = ((max_line + 9) // 10) * 10
+            if max_line < 20:
+                max_line = 20  # Minimum scale
+
+        def line_points(values: list[int]) -> str:
+            n = len(values) - 1
+            if n <= 0:
+                return "0,100"
+            pts = []
+            for i, v in enumerate(values):
+                x = (i / n) * 100
+                y = 100 - (v / max_line) * 90
+                pts.append(f"{x:.1f},{y:.1f}")
+            return " ".join(pts)
+
+        # Module distribution (curriculum tier: Conceptual / Technology / Robotics & Engineering / Life Skills)
+        module_counts = (
+            feedback_module_counts
+            if self.has_feedback_module_col
+            else curriculum_module_counts
+        )
+
+        total_modules = sum(module_counts.values())
+
+        module_segments = _percentages(
+            dict(module_counts),
+            total_modules,
+            colors=MODULE_COLORS
+        )
+
+        # Apply fixed colors by keyword-canonicalized module name
+        module_keys_list = list(module_counts.keys())
+        for segment in module_segments:
+            module_name = segment["name"]
+            if module_name == "Others":
+                continue
+            canon = _canonicalize_module_name(module_name, MODULE_COLOR_MAP)
+            if canon in MODULE_COLOR_MAP:
+                segment["color"] = MODULE_COLOR_MAP[canon]
+            else:
+                idx_pos = module_keys_list.index(module_name) if module_name in module_keys_list else 0
+                segment["color"] = FALLBACK_MODULE_COLORS[idx_pos % len(FALLBACK_MODULE_COLORS)]
+        
+        highlights = self._build_highlights(
+            total_activities, total_grades, total_sessions,
+            completion_rate, sub_module_counts, grade_rows,
+        )
+        observations = self._build_observations(sub_module_counts, grade_rows, activities_df)
+        conclusion = self._build_conclusion(
+            total_activities, total_grades, completion_rate, sub_module_counts,
+            total_cumulative_activities, total_cumulative_sessions, cumulative_completion_rate, total_cumulative_grades,
+        )
+
+        table_totals = {
+            "total": sum(r["total"] for r in display_rows),
+            "completed": sum(r["completed"] for r in display_rows),
+            "completion": completion_rate,
+            "sub_modules": len(sub_module_counts),
+        }
+
+        monthly_kpis = {
+            "grades_covered": total_grades,
+            "grades_range": grades_range,
+            "total_activities": total_activities,
+            "total_sessions": total_sessions,
+            "total_no_shows": total_no_shows,
+            "completion_rate": completion_rate,
+        }
+        cumulative_kpis = {
+            "grades_covered": total_cumulative_grades,
+            "grades_range": cumulative_grades_range,
+            "total_activities": total_cumulative_activities,
+            "total_sessions": total_cumulative_sessions,
+            "completion_rate": cumulative_completion_rate,
+        }
+
+        return {
+            "kpis": monthly_kpis,
+            "monthly_kpis": monthly_kpis,
+            "cumulative_kpis": cumulative_kpis,
+            "sub_module_segments": sub_module_segments,
+            "module_segments": module_segments,
+            "donut_style": donut_style,
+            "bar_chart": bar_chart,
+            "bar_chart_max_value": max_bar,
+            "grade_rows": display_rows,
+            "table_totals": table_totals,
+            "reporting": {
+                "report_start": self._report_start.strftime("%Y-%m-%d"),
+                "report_end": self._report_end.strftime("%Y-%m-%d"),
+                "academic_year_start": self._academic_year_start.strftime("%Y-%m-%d"),
+                "academic_year_start_month": self.academic_year_start_month,
+                "academic_month_labels": academic_month_labels,
+                "invalid_date_count": getattr(self, "invalid_date_count", 0),
+            },
+            "monthly": {
+                "labels": academic_month_labels,
+                "activities": act_series,
+                "sessions": sess_series,
+                "cumulative_sessions": cumulative_sess,
+                "target": target_series,
+                "max_value": max_line,
+                "last_month_idx": last_month_idx,
+                "activities_points": line_points(act_series),
+                "sessions_points": line_points(sess_series),
+                "cumulative_sessions_points": line_points(cumulative_sess),
+                "target_points": line_points(target_series),
+            },
+            "highlights": highlights,
+            "observations": observations,
+            "conclusion": conclusion,
+            "grade_module_data": grade_module_data,
+            "module_color_assignment": module_color_assignment,
+        }
+
+    def _build_highlights(
+        self, activities, grades, sessions, completion, sub_modules, grade_rows,
+    ) -> list[str]:
+        if sub_modules:
+            max_count = max(sub_modules.values())
+            top_sub_modules = [name for name, count in sub_modules.items() if count == max_count]
+            top_pct = round((max_count / activities) * 100) if activities else 0
+            
+            if len(top_sub_modules) > 1:
+                top_sub_str = ", ".join(top_sub_modules[:-1]) + " and " + top_sub_modules[-1]
+            else:
+                top_sub_str = top_sub_modules[0]
+        else:
+            top_sub_str = "STEAM"
+            top_pct = 0
+        
+        # Find all grades with max activities
+        max_activity_count = max((r["total"] for r in grade_rows), default=0)
+        top_grades = [r["grade"] for r in grade_rows if r["total"] == max_activity_count]
+        if len(top_grades) > 1:
+            top_grades_str = "Grades " + ", ".join(top_grades[:-1]) + " and " + top_grades[-1]
+        else:
+            top_grades_str = f"Grade {top_grades[0]}" if top_grades else "—"
+
+        return [
+            f"{activities} hands-on STEAM activities successfully delivered across {grades} grades "
+            f"with {sessions} classroom sessions recorded.",
+            f"{top_sub_str} led implementation with {top_pct}% of activities, strengthening "
+            f"conceptual understanding through experiential learning.",
+            f"Overall program completion stands at {completion}%, reflecting consistent "
+            f"execution of planned lesson delivery.",
+            f"{top_grades_str} led with {max_activity_count} activities each, showing strong hands-on STEAM engagement.",
+        ]
+
+    def _build_observations(self, sub_modules, grade_rows, activities_df) -> list[str]:
+        obs = []
+        if sub_modules:
+            top = sub_modules.most_common(1)[0]
+            obs.append(
+                f"{top[0]} remains the dominant learning sub-module with {top[1]} conducted activities."
+            )
+        
+        # Find all low and high grades
+        if grade_rows:
+            activity_counts = [r["total"] for r in grade_rows]
+            max_count = max(activity_counts)
+            min_count = min(activity_counts)
+            high_grades = [r["grade"] for r in grade_rows if r["total"] == max_count]
+            low_grades = [r["grade"] for r in grade_rows if r["total"] == min_count]
+            
+            if len(high_grades) > 1:
+                high_grade_str = "Grades " + ", ".join(high_grades[:-1]) + " and " + high_grades[-1]
+            else:
+                high_grade_str = f"Grade {high_grades[0]}"
+                
+            if len(low_grades) > 1:
+                low_grade_str = "Grades " + ", ".join(low_grades[:-1]) + " and " + low_grades[-1]
+            else:
+                low_grade_str = f"Grade {low_grades[0]}"
+                
+            # Check if there's a meaningful difference to report
+            if set(high_grades) != set(low_grades):
+                obs.append(
+                    f"Activity distribution varies by grade: {high_grade_str} ({max_count}) vs {low_grade_str} ({min_count})."
+                )
+        
+        # Use config dates or min/max from data
+        date_from_str = None
+        date_to_str = None
+        if self.date_from:
+            try:
+                from_dt = pd.to_datetime(self.date_from, dayfirst=True)
+                date_from_str = from_dt.strftime("%b %Y")
+            except Exception:
+                pass
+        if self.date_to:
+            try:
+                to_dt = pd.to_datetime(self.date_to, dayfirst=True)
+                date_to_str = to_dt.strftime("%b %Y")
+            except Exception:
+                pass
+        
+        months = activities_df["Date"].dropna()
+        if not date_from_str and len(months) > 0:
+            date_from_str = months.min().strftime("%b %Y")
+        if not date_to_str and len(months) > 0:
+            date_to_str = months.max().strftime("%b %Y")
+            
+        if date_from_str and date_to_str:
+            obs.append(
+                f"Implementation data spans {date_from_str} to {date_to_str} in the current academic cycle."
+            )
+        
+        unique_sub_modules = len(sub_modules)
+        obs.append(
+            f"Students engaged across {unique_sub_modules} distinct STEAM sub-modules "
+            f"including practical and conceptual modules."
+        )
+        
+        while len(obs) < 4:
+            obs.append("Continued tracking of section-wise delivery ensures transparent progress reporting.")
+        return obs[:4]
+
+    def _build_conclusion(self, activities, grades, completion, sub_modules, 
+                         cumulative_activities, cumulative_sessions, cumulative_completion, cumulative_grades) -> str:
+        sub_module_list = ", ".join(list(sub_modules.keys())[:4])
+        return (
+            f"<strong>Monthly Summary:</strong> This month, the STEAM program delivered "
+            f"{activities} hands-on activities across {grades} grades, with learners engaging "
+            f"through sub-modules including {sub_module_list}. Monthly completion stands at "
+            f"{completion}%. "
+            f"<strong>Year-to-Date Summary:</strong> Since the start of the academic year, the "
+            f"program has delivered {cumulative_activities} activities across {cumulative_sessions} "
+            f"sessions and {cumulative_grades} grades, reflecting {cumulative_completion}% completion "
+            f"against the full-year curriculum plan. "
+            f"<strong>Together, we are building curious minds and innovative leaders of tomorrow.</strong>"
+        )
+
+
+def load_config(config_path: str | Path = "config.json") -> dict[str, Any]:
+    path = Path(config_path)
+    if path.exists():
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    return {}

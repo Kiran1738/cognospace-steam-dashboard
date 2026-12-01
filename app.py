@@ -1,0 +1,487 @@
+import base64
+import datetime
+import io
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from pypdf import PdfWriter
+
+from chart_builder import build_all_charts, icon_camera_outline, icon_gallery_outline, icon_observation
+from data_analyzer import ROMAN_GRADES, SteamDataAnalyzer
+from generate_report import calculate_optimal_grid
+from image_utils import build_activity_gallery, path_to_data_uri
+
+ROOT = Path(__file__).resolve().parent
+
+st.set_page_config(
+    page_title="CognoSpace | STEAM Delivery Dashboard Generator",
+    page_icon="🚀",
+    layout="wide",
+)
+
+# ── Official CognoSpace Styling ──
+st.markdown(
+    """
+    <style>
+    .main-header {
+        background: linear-gradient(135deg, #0b2d52 0%, #27416D 100%);
+        padding: 1.4rem 1.8rem;
+        border-radius: 12px;
+        color: white;
+        margin-bottom: 1.2rem;
+        border-bottom: 4px solid #f58220;
+    }
+    .main-header h1 { color: #ff9a56; margin: 0; font-size: 1.9rem; }
+    .main-header p { color: #dce8f8; margin: 0.3rem 0 0 0; font-size: 0.98rem; }
+    .step-badge {
+        background-color: #0b2d52;
+        color: #ff9a56;
+        padding: 4px 12px;
+        border-radius: 20px;
+        font-weight: 700;
+        font-size: 0.82rem;
+        display: inline-block;
+        margin-bottom: 0.4rem;
+    }
+    .info-card {
+        background-color: #f8fafc;
+        border-left: 4px solid #0b2d52;
+        padding: 1rem 1.2rem;
+        border-radius: 8px;
+        margin-bottom: 1rem;
+    }
+    .footer-box {
+        text-align: center;
+        padding: 1.2rem;
+        margin-top: 2.5rem;
+        border-top: 1px solid #e0e8f0;
+        color: #5a6b7d;
+        font-size: 0.9rem;
+    }
+    .footer-box a {
+        color: #0b2d52;
+        font-weight: 600;
+        text-decoration: none;
+        margin: 0 12px;
+    }
+    .footer-box a:hover { color: #f58220; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def render_html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
+    """Renders HTML to A3 Landscape PDF using Chromium (Linux Cloud) or Edge/Chrome (Windows)."""
+    browsers = [
+        "chromium",
+        "chromium-browser",
+        "google-chrome",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    ]
+    for browser in browsers:
+        try:
+            subprocess.run(
+                [
+                    browser,
+                    "--headless",
+                    "--disable-gpu",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                    "--window-size=1587,1122",
+                    "--force-device-scale-factor=1",
+                    f"--print-to-pdf={pdf_path.resolve()}",
+                    "--no-pdf-header-footer",
+                    html_path.resolve().as_uri(),
+                ],
+                check=True,
+                timeout=90,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if pdf_path.exists() and pdf_path.stat().st_size > 5000:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def build_sample_excel_bytes() -> bytes:
+    """Generates a clean sample Excel template for teachers to download."""
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        fb_sample = pd.DataFrame([
+            {
+                "Date": "15/10/2026",
+                "Class": "III",
+                "Section": "A",
+                "Time": "10:00 - 10:45",
+                "Class Conducted (1=YES, 0=NO)": 1,
+                "Number of Students": 32,
+                "Module": "Conceptual",
+                "Sub Module": "Science",
+                "Activity Performed": "Water Cycle Model",
+                "Positive Feedback and Comments": "Students actively built the model.",
+                "Negative Feedback and Comments": "",
+            },
+            {
+                "Date": "16/10/2026",
+                "Class": "IV",
+                "Section": "B",
+                "Time": "11:00 - 11:45",
+                "Class Conducted (1=YES, 0=NO)": 0,
+                "Number of Students": 0,
+                "Module": "Robotics & Engineering",
+                "Sub Module": "Mechatronics",
+                "Activity Performed": "Music LEDs",
+                "Positive Feedback and Comments": "No show due to school assembly",
+                "Negative Feedback and Comments": "",
+            },
+        ])
+        fb_sample.to_excel(writer, sheet_name="Feedback", index=False)
+
+        for g in ["III", "IV"]:
+            grade_df = pd.DataFrame([
+                ["Module", "Sub Module", "Lesson Plan", "A", "B"],
+                ["Conceptual", "Science", "Water Cycle Model", "Done-15/10/2026", ""],
+                ["Robotics & Engineering", "Mechatronics", "Music LEDs", "", ""],
+            ])
+            grade_df.to_excel(writer, sheet_name=g, index=False, header=False)
+    return buf.getvalue()
+
+
+# ── Top Official Header ──
+logo_col, title_col = st.columns([1, 5])
+with logo_col:
+    company_logo_file = ROOT / "logos" / "company_logo.png"
+    if company_logo_file.exists():
+        st.image(str(company_logo_file), width=155)
+with title_col:
+    st.markdown(
+        """
+        <div class="main-header">
+            <h1>CognoSpace Experiential Learning</h1>
+            <p>Official Monthly STEAM Delivery Dashboard Generator — Simple, Instant & Zero-Setup</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+# ── Main Navigation Tabs ──
+tab_generate, tab_guide, tab_about = st.tabs([
+    "📊 Generate Monthly Report",
+    "📖 Teacher Guide & Sample Template",
+    "🏢 About CognoSpace & This Report",
+])
+
+# ══════════════════════════════════════════════════════════════
+# TAB 1: REPORT GENERATOR
+# ══════════════════════════════════════════════════════════════
+with tab_generate:
+    st.markdown('<div class="step-badge">STEP 1 OF 3</div>', unsafe_allow_html=True)
+    st.subheader("Enter School & Reporting Period Details")
+
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        school_name = st.text_input("School Name *", value="", placeholder="e.g., Accord School")
+        school_location = st.text_input("City / Location *", value="", placeholder="e.g., Tirupati")
+    with c2:
+        academic_year = st.selectbox("Academic Year *", ["2026-27", "2025-26", "2027-28"], index=0)
+        start_month_label = st.selectbox(
+            "Academic Year Start Month *",
+            ["April (4)", "March (3)", "June (6)", "January (1)"],
+            index=0,
+            help="Most Indian CBSE/ICSE schools start in April (4).",
+        )
+        academic_year_start_month = int(start_month_label.split("(")[1].replace(")", ""))
+    with c3:
+        date_from = st.date_input("Report Start Date *", value=datetime.date(2026, 10, 1), format="DD/MM/YYYY")
+        date_to = st.date_input("Report End Date *", value=datetime.date(2026, 10, 31), format="DD/MM/YYYY")
+
+    selected_grades = st.multiselect(
+        "Select Active Grades Taught at This School *",
+        options=ROMAN_GRADES,
+        default=["III", "IV", "V", "VI", "VII", "VIII"],
+        help="Select all Roman numeral grade sheets included in your Excel workbook.",
+    )
+
+    st.divider()
+    st.markdown('<div class="step-badge">STEP 2 OF 3</div>', unsafe_allow_html=True)
+    st.subheader("Upload School Feedback Sheet & Logo")
+
+    u1, u2 = st.columns(2)
+    with u1:
+        uploaded_excel = st.file_uploader(
+            "Upload School Feedback Excel File (.xlsx) *",
+            type=["xlsx"],
+            help="Upload your completed school_feedback.xlsx file.",
+        )
+    with u2:
+        uploaded_school_logo = st.file_uploader(
+            "Upload School Logo (Optional - PNG/JPG)",
+            type=["png", "jpg", "jpeg"],
+            help="Displayed on the top-left corner of the dashboard.",
+        )
+
+    with st.expander("📸 Optional: Upload Grade-Wise Activity Photos (Generates Page 2 Gallery)"):
+        st.caption("Upload classroom photos for each grade. If skipped, a clean 1-page executive report is generated.")
+        grade_photo_uploads = {}
+        if selected_grades:
+            photo_cols = st.columns(3)
+            for idx, g in enumerate(selected_grades):
+                with photo_cols[idx % 3]:
+                    grade_photo_uploads[g] = st.file_uploader(
+                        f"Grade {g} Photos",
+                        type=["png", "jpg", "jpeg", "webp"],
+                        accept_multiple_files=True,
+                        key=f"photos_{g}",
+                    )
+
+    st.divider()
+    st.markdown('<div class="step-badge">STEP 3 OF 3</div>', unsafe_allow_html=True)
+
+    if st.button("🚀 Generate Official Dashboard PDF", type="primary", use_container_width=True):
+        if not school_name.strip() or not school_location.strip():
+            st.error("⚠️ Please enter both the **School Name** and **City / Location** in Step 1.")
+        elif not uploaded_excel:
+            st.error("⚠️ Please upload your **School Feedback Excel File (.xlsx)** in Step 2.")
+        elif not selected_grades:
+            st.error("⚠️ Please select at least one **Active Grade** in Step 1.")
+        elif date_from > date_to:
+            st.error("⚠️ **Report Start Date** cannot be later than **Report End Date**.")
+        else:
+            with st.spinner("Validating Excel data, building charts, and rendering your PDF report..."):
+                try:
+                    with tempfile.TemporaryDirectory() as tmp_dir:
+                        tmp_path = Path(tmp_dir)
+                        excel_tmp = tmp_path / "school_feedback.xlsx"
+                        excel_tmp.write_bytes(uploaded_excel.getvalue())
+
+                        config = {
+                            "school_name": school_name.strip(),
+                            "school_location": school_location.strip(),
+                            "academic_year": academic_year,
+                            "company_name": "CognoSpace Experiential Learning",
+                            "report_subtitle": "Experiential Learning Progress Across All Grades",
+                            "excel_file": str(excel_tmp),
+                            "feedback_sheet": "Feedback",
+                            "grade_sheets": selected_grades,
+                            "date_from": date_from.strftime("%d/%m/%Y"),
+                            "date_to": date_to.strftime("%d/%m/%Y"),
+                            "academic_year_start_month": academic_year_start_month,
+                        }
+
+                        analyzer = SteamDataAnalyzer(excel_tmp, config)
+                        analyzer.load()
+                        metrics = analyzer.compute_metrics()
+
+                        invalid_dates = metrics.get("reporting", {}).get("invalid_date_count", 0)
+                        if invalid_dates > 0:
+                            st.warning(
+                                f"⚠️ **Data Check:** {invalid_dates} date cell(s) in your `Feedback` sheet could not "
+                                "be parsed (e.g., missing `/` like `01/072026`). Those rows were excluded until fixed."
+                            )
+
+                        report_month = date_to.strftime("%B")
+                        charts = build_all_charts(metrics, report_month)
+
+                        if uploaded_school_logo:
+                            b64 = base64.b64encode(uploaded_school_logo.getvalue()).decode()
+                            mime = uploaded_school_logo.type or "image/png"
+                            school_logo_uri = f"data:{mime};base64,{b64}"
+                        else:
+                            school_logo_uri = path_to_data_uri(ROOT / "logos" / "school_logo.png")
+
+                        act_tmp_dir = tmp_path / "activity_images"
+                        act_tmp_dir.mkdir()
+                        has_any_photos = False
+                        for g, files in grade_photo_uploads.items():
+                            if files:
+                                has_any_photos = True
+                                g_num = ROMAN_GRADES.index(g) + 1
+                                g_folder = act_tmp_dir / f"grade{g_num}"
+                                g_folder.mkdir(exist_ok=True)
+                                for f_idx, f_obj in enumerate(files):
+                                    (g_folder / f"img_{f_idx}_{f_obj.name}").write_bytes(f_obj.getvalue())
+
+                        gallery_rows, rows, distribution, block_h = [], 0, [], 250
+                        if has_any_photos:
+                            temp_gallery = build_activity_gallery(act_tmp_dir, max_images=6)
+                            max_cols, rows, distribution = calculate_optimal_grid(len(temp_gallery))
+                            available_height = 1088 - 50
+                            available_width = 1587 - 36
+                            block_h = int((available_height - max(0, rows - 1)) / max(1, rows)) - 8
+                            cursor = 0
+                            for row_count in distribution:
+                                row_block_w = int((available_width - 12) / row_count) - 8
+                                row_gallery = build_activity_gallery(
+                                    act_tmp_dir,
+                                    block_w=row_block_w,
+                                    block_h=block_h,
+                                    title_h=18,
+                                    pad=8,
+                                    gap=4,
+                                    max_images=6,
+                                    jpeg_quality=90,
+                                )
+                                gallery_rows.append(row_gallery[cursor : cursor + row_count])
+                                cursor += row_count
+
+                        context = {
+                            "school_name": school_name.strip(),
+                            "school_location": school_location.strip(),
+                            "academic_year": academic_year,
+                            "company_name": "CognoSpace Experiential Learning",
+                            "report_subtitle": "Experiential Learning Progress Across All Grades",
+                            "school_logo": school_logo_uri,
+                            "company_logo": path_to_data_uri(ROOT / "logos" / "company_logo.png"),
+                            "report_month": report_month,
+                            "hex_photo_strip": "",
+                            "observation_icons": [icon_observation(i) for i in range(4)],
+                            "gallery_rows": gallery_rows,
+                            "gallery_rows_count": rows,
+                            "gallery_distribution": distribution,
+                            "block_h": block_h,
+                            "icon_camera": icon_camera_outline(),
+                            "icon_gallery": icon_gallery_outline(),
+                            **charts,
+                            **metrics,
+                        }
+
+                        env = Environment(
+                            loader=FileSystemLoader(str(ROOT / "templates")),
+                            autoescape=select_autoescape(["html"]),
+                        )
+
+                        p1_html = env.get_template("steam_report.html").render(**context)
+                        p1_html_path = tmp_path / "page1.html"
+                        p1_pdf_path = tmp_path / "page1.pdf"
+                        p1_html_path.write_text(p1_html, encoding="utf-8")
+
+                        if not render_html_to_pdf(p1_html_path, p1_pdf_path):
+                            st.error("❌ PDF generation failed on the server. Please verify `packages.txt` includes `chromium`.")
+                        else:
+                            writer = PdfWriter()
+                            writer.append(str(p1_pdf_path))
+
+                            if gallery_rows:
+                                p2_html = env.get_template("steam_report_gallery.html").render(**context)
+                                p2_html_path = tmp_path / "page2.html"
+                                p2_pdf_path = tmp_path / "page2.pdf"
+                                p2_html_path.write_text(p2_html, encoding="utf-8")
+                                if render_html_to_pdf(p2_html_path, p2_pdf_path):
+                                    writer.append(str(p2_pdf_path))
+
+                            final_buf = io.BytesIO()
+                            writer.write(final_buf)
+                            final_pdf_bytes = final_buf.getvalue()
+
+                            st.success(f"✅ Dashboard successfully generated for **{school_name} — {report_month} {academic_year}**!")
+
+                            # Live On-Screen KPI Preview
+                            mk = metrics["monthly_kpis"]
+                            ck = metrics["cumulative_kpis"]
+                            k1, k2, k3, k4, k5 = st.columns(5)
+                            k1.metric("Grades Covered", f"{mk['grades_covered']} ({mk['grades_range']})")
+                            k2.metric("Monthly Activities", mk["total_activities"])
+                            k3.metric("Monthly Sessions", mk["total_sessions"])
+                            k4.metric("Monthly No-Shows", mk["total_no_shows"])
+                            k5.metric("YTD Completion", f"{ck['completion_rate']}%")
+
+                            safe_name = "".join(c if c.isalnum() else "_" for c in school_name.strip())
+                            st.download_button(
+                                label="📥 Download Official PDF Report",
+                                data=final_pdf_bytes,
+                                file_name=f"{safe_name}_CognoSpace_Dashboard_{report_month}.pdf",
+                                mime="application/pdf",
+                                type="primary",
+                                use_container_width=True,
+                            )
+                except KeyError as ke:
+                    st.error(f"❌ **Missing Column in Excel:** {ke}. Please check the Teacher Guide tab for required column names.")
+                except ValueError as ve:
+                    st.error(f"❌ **Configuration Error:** {ve}")
+                except Exception as exc:
+                    st.error(f"❌ **Unexpected Error:** {exc}")
+
+# ══════════════════════════════════════════════════════════════
+# TAB 2: TEACHER GUIDE & SAMPLE TEMPLATE
+# ══════════════════════════════════════════════════════════════
+with tab_guide:
+    st.subheader("How to Generate Your Monthly STEAM Report (No Coding Needed)")
+    st.markdown(
+        """
+        <div class="info-card">
+        <strong>Welcome Educators!</strong> This portal automatically converts your monthly Excel tracker into an 
+        official CognoSpace Executive PDF Report. Just follow these 3 simple steps:
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.markdown(
+        """
+        ### 1. Check Your Excel File (`school_feedback.xlsx`)
+        Before uploading, make sure your workbook follows these four rules:
+        * **Tab Names:** Your session log tab must be named **`Feedback`**, and each grade curriculum tab must use Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**).
+        * **Date Format:** Enter all dates as **`DD/MM/YYYY`** (for example: `05/10/2026`). Avoid missing slashes like `05/102026`.
+        * **Conducted vs. No-Show:** In the `Class Conducted (1=YES, 0=NO)` column, enter **`1`** for completed classes and **`0`** for No-Shows. Leave unscheduled future rows blank.
+        * **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
+
+        ### 2. Fill Details & Upload on the First Tab
+        * Enter your **School Name**, **Location**, **Academic Year**, and **Report Date Range** (e.g., 1st to 31st of the month).
+        * Select the active grades taught at your school.
+        * Upload your `.xlsx` file (and optionally your school logo and classroom photos).
+
+        ### 3. Generate & Download
+        * Click **Generate Official Dashboard PDF**, verify the summary numbers shown on screen, and click **Download Official PDF Report**.
+        """
+    )
+
+    st.download_button(
+        label="📄 Download Sample Excel Template (school_feedback_template.xlsx)",
+        data=build_sample_excel_bytes(),
+        file_name="school_feedback_template.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+# ══════════════════════════════════════════════════════════════
+# TAB 3: ABOUT COGNOSPACE & THIS REPORT
+# ══════════════════════════════════════════════════════════════
+with tab_about:
+    st.subheader("About CognoSpace Experiential Learning")
+    st.markdown(
+        """
+        **CognoSpace Experiential Learning** empowers K–12 schools with hands-on **STEAM** 
+        (Science, Technology, Engineering, Arts, and Mathematics), Robotics, Artificial Intelligence, 
+        and Life Skills programs—helping students move beyond textbooks to build real-world prototypes.
+
+        ---
+
+        ### Understanding Your Monthly Dashboard
+        * **Monthly & Cumulative (YTD) KPIs:** Summarizes active grades covered, unique curriculum topics delivered, total classroom sessions, monthly no-shows, and overall syllabus completion percentage.
+        * **Activities Conducted Per Grade:** Compares each grade's monthly progress against cumulative Year-to-Date delivery and full-year planned targets.
+        * **Session Conduction Trend:** Tracks monthly session counts alongside cumulative academic-year growth.
+        * **Sub-Module & Module Distribution:** Visualizes curriculum balance across *Conceptual*, *Robotics & Engineering*, *Technology*, and *Life Skills*.
+        * **Activity Showcase (Page 2):** Automatically formats uploaded grade-wise classroom photos into an executive gallery.
+        """
+    )
+
+# ── Official CognoSpace Footer ──
+st.markdown(
+    """
+    <div class="footer-box">
+        <strong>CognoSpace Experiential Learning</strong> &nbsp;|&nbsp;
+        <a href="https://cognospace.in" target="_blank">🌐 Official Website</a>
+        <a href="https://www.linkedin.com/company/cognospace" target="_blank">💼 LinkedIn</a>
+        <a href="https://www.instagram.com/cognospace" target="_blank">📸 Instagram</a>
+        <a href="https://www.youtube.com/@cognospace" target="_blank">▶️ YouTube</a>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
