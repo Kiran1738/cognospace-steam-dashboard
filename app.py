@@ -217,10 +217,12 @@ with tab_generate:
     u1, u2 = st.columns(2)
     with u1:
         st.markdown(
-            'Upload School Feedback Excel File (.xlsx) * &nbsp; '
-            '<a href="https://docs.google.com/spreadsheets/d/1YOnDowKinbzM5nH7ko-Vxn9M-ueFVyIl_dwUYRD0Cko/edit?usp=sharing" target="_blank" '
-            'style="font-size:0.75rem; color:#1E88E5; text-decoration:underline; font-weight:400;">'
-            '📎 View Reference Format Sheet</a>',
+            '<div style="font-size:14px; font-weight:400; margin-bottom:4px; line-height:1.6;">'
+            'Upload School Feedback Excel File (.xlsx) * &nbsp;'
+            '<a href="YOUR_GOOGLE_SHEET_LINK_HERE" target="_blank" '
+            'style="font-size:13px; color:#3898EC; text-decoration:underline; font-weight:600;">'
+            '📎 View Reference Format Sheet</a>'
+            '</div>',
             unsafe_allow_html=True,
         )
         uploaded_excel = st.file_uploader(
@@ -230,12 +232,18 @@ with tab_generate:
             help="Upload your completed school_feedback.xlsx file.",
         )
     with u2:
+        st.markdown(
+            '<div style="font-size:14px; font-weight:400; margin-bottom:4px; line-height:1.6;">'
+            'Upload School Logo (Optional - PNG/JPG)'
+            '</div>',
+            unsafe_allow_html=True,
+        )
         uploaded_school_logo = st.file_uploader(
             "Upload School Logo (Optional - PNG/JPG)",
             type=["png", "jpg", "jpeg"],
+            label_visibility="collapsed",
             help="Displayed on the top-left corner of the dashboard.",
         )
-
     with st.expander("📸: Upload Grade-Wise Activity Photos"):
         st.caption("Upload classroom photos for each grade. If skipped, a clean 1-page executive report is only generated.")
         grade_photo_uploads = {}
