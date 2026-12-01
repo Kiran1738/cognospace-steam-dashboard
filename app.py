@@ -216,9 +216,17 @@ with tab_generate:
 
     u1, u2 = st.columns(2)
     with u1:
+        st.markdown(
+            'Upload School Feedback Excel File (.xlsx) * &nbsp; '
+            '<a href="https://docs.google.com/spreadsheets/d/1YOnDowKinbzM5nH7ko-Vxn9M-ueFVyIl_dwUYRD0Cko/edit?usp=sharing" target="_blank" '
+            'style="font-size:0.85rem; color:#1E88E5; text-decoration:underline; font-weight:600;">'
+            '📎 View Reference Format Sheet</a>',
+            unsafe_allow_html=True,
+        )
         uploaded_excel = st.file_uploader(
             "Upload School Feedback Excel File (.xlsx) *",
             type=["xlsx"],
+            label_visibility="collapsed",
             help="Upload your completed school_feedback.xlsx file.",
         )
     with u2:
