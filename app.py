@@ -186,29 +186,83 @@ with tab_generate:
     st.markdown('<div class="step-badge">STEP 1 OF 3</div>', unsafe_allow_html=True)
     st.subheader("Enter School & Reporting Period Details")
 
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        school_name = st.text_input("School Name (Enter Complete Name)*", value="", placeholder="e.g., Accord School")
-        school_location = st.text_input("City / Location *", value="", placeholder="e.g., Tirupati")
-    with c2:
-        academic_year = st.selectbox("Academic Year *", ["2026-27", "2025-26", "2027-28"], index=0)
+    # ── Restore saved values from URL if Wi-Fi/browser reloads ──
+    qp = st.query_params
+    default_school = qp.get("school", "")
+    default_loc = qp.get("loc", "")
+    default_ay = qp.get("ay", "2026-27")
+    default_start_m = int(qp.get("start_m", 4))
+    default_grades = [g for g in qp.get("grades", "III,IV,V,VI,VII,VIII").split(",") if g in ROMAN_GRADES]
+
+    try:
+        default_from = datetime.date.fromisoformat(qp.get("from", "2026-10-01"))
+    except ValueError:
+        default_from = datetime.date(2026, 10, 1)
+
+    try:
+        default_to = datetime.date.fromisoformat(qp.get("to", "2026-10-31"))
+    except ValueError:
+        default_to = datetime.date(2026, 10, 31)
+
+    # Expanded dropdown lists
+    ay_options = [f"{y}-{str(y + 1)[-2:]}" for y in range(2023, 2033)]  # 2023-24 to 2032-33
+    month_options = [
+        "January (1)", "February (2)", "March (3)", "April (4)",
+        "May (5)", "June (6)", "July (7)", "August (8)",
+        "September (9)", "October (10)", "November (11)", "December (12)",
+    ]
+
+    # ── ROW 1: School Name | Academic Year | City / Location ──
+    r1_c1, r1_c2, r1_c3 = st.columns(3)
+    with r1_c1:
+        school_name = st.text_input(
+            "School Name (Enter Complete Name) *",
+            value=default_school,
+            placeholder="e.g., Accord School",
+        )
+    with r1_c2:
+        ay_idx = ay_options.index(default_ay) if default_ay in ay_options else ay_options.index("2026-27")
+        academic_year = st.selectbox("Academic Year *", ay_options, index=ay_idx)
+    with r1_c3:
+        school_location = st.text_input(
+            "City / Location *",
+            value=default_loc,
+            placeholder="e.g., Tirupati",
+        )
+
+    # ── ROW 2: Academic Year Start Month | Report Start Date | Report End Date ──
+    r2_c1, r2_c2, r2_c3 = st.columns(3)
+    with r2_c1:
+        start_m_idx = default_start_m - 1 if 1 <= default_start_m <= 12 else 3  # Defaults to April (4)
         start_month_label = st.selectbox(
             "Academic Year Start Month *",
-            ["April (4)", "March (3)", "June (6)", "January (1)"],
-            index=0,
+            month_options,
+            index=start_m_idx,
             help="Most Indian CBSE/ICSE schools start in April (4).",
         )
         academic_year_start_month = int(start_month_label.split("(")[1].replace(")", ""))
-    with c3:
-        date_from = st.date_input("Report Start Date *", value=datetime.date(2026, 10, 1), format="DD/MM/YYYY")
-        date_to = st.date_input("Report End Date *", value=datetime.date(2026, 10, 31), format="DD/MM/YYYY")
+    with r2_c2:
+        date_from = st.date_input("Report Start Date *", value=default_from, format="DD/MM/YYYY")
+    with r2_c3:
+        date_to = st.date_input("Report End Date *", value=default_to, format="DD/MM/YYYY")
 
     selected_grades = st.multiselect(
         "Select Active Grades Taught at This School *",
         options=ROMAN_GRADES,
-        default=["III", "IV", "V", "VI", "VII", "VIII"],
-        help="Select all Roman numeral grade sheets included in your Excel workbook.",
+        default=default_grades or ["III", "IV", "V", "VI", "VII", "VIII"],
+        help="Select all Roman numeral grade tabs present in your Excel file.",
     )
+
+    # ── Auto-save all entered fields into the URL ──
+    st.query_params.update({
+        "school": school_name,
+        "loc": school_location,
+        "ay": academic_year,
+        "start_m": str(academic_year_start_month),
+        "from": date_from.isoformat(),
+        "to": date_to.isoformat(),
+        "grades": ",".join(selected_grades),
+    })
 
     st.divider()
     st.markdown('<div class="step-badge">STEP 2 OF 3</div>', unsafe_allow_html=True)
