@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Activity Showcase {{ academic_year }}</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  @page { size: A3 landscape; margin: 0; }
+  html, body {
+    width: 1587px;
+    height: 1122px;
+    margin: 0; padding: 0;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 10px;
+    color: #1a2b3c;
+    background: #fff;
+    overflow: hidden;
+  }
+  table.gallery-canvas {
+    width: 1587px; height: 1122px;
+    border-collapse: collapse; table-layout: fixed;
+  }
+  table.gallery-page {
+    width: 1587px;
+    border-collapse: collapse; table-layout: fixed;
+  }
+  td { vertical-align: top; }
+
+  .bg-body { background: #eef3f9; }
+  /* ── Activity Showcase (page 2) ── */
+  .gallery-banner {
+    background-color: #061428;
+    background-image:
+      radial-gradient(ellipse 100% 140% at 90% 10%, rgba(30, 90, 150, 0.5) 0%, transparent 60%),
+      radial-gradient(ellipse 80% 120% at 10% 90%, rgba(255, 154, 86, 0.14) 0%, transparent 55%),
+      linear-gradient(120deg, #020a14 0%, #061428 20%, #0a2342 55%, #061428 100%);
+    border-radius: 8px;
+    box-shadow: inset 0 -2px 0 #f58220, inset 0 2px 0 rgba(255,255,255,0.06);
+    padding: 5px 22px;
+  }
+  .gallery-icon-ring {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 1.5px solid rgba(94, 230, 216, 0.55);
+    background: rgba(94, 230, 216, 0.08);
+  }
+  .gallery-title {
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 20px; font-weight: 800; color: #ffffff;
+    letter-spacing: 1px; line-height: 1.1;
+  }
+  .gallery-subtitle {
+    font-size: 11px; font-weight: 700; color: #5ee6d8;
+    margin-top: 1px; letter-spacing: 0.3px;
+  }
+  .grade-block {
+    background: #fff;
+    border: 1px solid #d8e3ef; border-radius: 12px;
+    box-shadow: 0 2px 8px rgba(0,40,80,0.08);
+    overflow: hidden;
+  }
+  .grade-title-bar {
+    color: #fff; font-size: 10px; font-weight: 800;
+    letter-spacing: 0.4px; padding: 4px 8px;
+  }
+  .grade-photos { padding: 5px; }
+  .grade-photos img { object-fit: cover; }
+
+  @media screen {
+    html, body { width: 100%; height: auto; overflow: auto; }
+    table.gallery-canvas { width: 100vw; max-width: 100vw; height: calc(100vw * 297 / 420); }
+    table.gallery-page { width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<table class="gallery-canvas" cellspacing="0" cellpadding="0" width="1587" height="1122" style="border-collapse:collapse;table-layout:fixed;">
+<tr>
+  <td height="1088" class="bg-body" style="vertical-align:top;padding:0;">
+
+    <table class="gallery-page" cellspacing="0" cellpadding="0" width="1587" style="border-collapse:collapse;table-layout:fixed;">
+
+      <!-- Banner -->
+      <tr>
+        <td class="bg-body" style="padding:7px 22px 5px 22px;">
+          <div class="gallery-banner">
+            <table width="100%" cellspacing="0" cellpadding="0"><tr>
+              <td width="56" valign="middle" align="left">
+                <table class="gallery-icon-ring" cellspacing="0" cellpadding="0" width="30" height="30">
+                  <tr><td align="center" valign="middle">{{ icon_camera | safe }}</td></tr>
+                </table>
+              </td>
+              <td valign="middle" align="center">
+                <div class="gallery-title">ACTIVITY SHOWCASE</div>
+                <div class="gallery-subtitle">Grade-wise Multi Image Albums</div>
+              </td>
+              <td width="56" valign="middle" align="right">
+                <table class="gallery-icon-ring" cellspacing="0" cellpadding="0" width="30" height="30">
+                  <tr><td align="center" valign="middle">{{ icon_gallery | safe }}</td></tr>
+                </table>
+              </td>
+            </tr></table>
+          </div>
+        </td>
+      </tr>
+
+      <!-- Grade-wise photo album rows (dynamic blocks per row) -->
+      {% for row in gallery_rows %}
+      <tr class="bg-body">
+        <td style="padding:0 18px 1px 18px;" height="{{ block_h + 2 }}">
+          <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;table-layout:fixed;height:{{ block_h + 1 }}px;">
+            <tr>
+              {% for grade in row %}
+              <td width="{{ 100 / row|length }}%" style="padding:0 4px;vertical-align:top;">
+                <div class="grade-block" style="height:{{ block_h }}px;">
+                  <div class="grade-title-bar" style="background:{{ grade.color }};">{{ grade.label }}</div>
+                  <div class="grade-photos">
+                    {% for imgrow in grade.rows %}
+                    <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;table-layout:fixed;width:100%;{% if not loop.last %}margin-bottom:2px;{% endif %}"><tr>
+                      {% for img in imgrow %}
+                      <td style="padding:0;{% if not loop.last %}padding-right:2px;{% endif %}">
+                        <img src="{{ img.uri }}" width="{{ img.w }}" height="{{ img.h }}"
+                             style="display:block;width:{{ img.w }}px;height:{{ img.h }}px;border-radius:7px;">
+                      </td>
+                      {% endfor %}
+                    </tr></table>
+                    {% endfor %}
+                  </div>
+                </div>
+              </td>
+              {% endfor %}
+            </tr>
+          </table>
+        </td>
+      </tr>
+      {% endfor %}
+
+    </table>
+  </td>
+</tr>
+
+<!-- ══ Footer ══ -->
+<tr>
+  <td height="34" valign="middle" bgcolor="#0b2d52" style="background-color:#0b2d52;padding:0;">
+    <table width="1587" height="34" cellspacing="0" cellpadding="0"
+           bgcolor="#0b2d52" style="background-color:#0b2d52;border-collapse:collapse;">
+      <tr>
+        <td width="1300" valign="middle" bgcolor="#0b2d52"
+            style="background-color:#0b2d52;color:#fff;font-size:11px;font-weight:600;padding:8px 0 8px 20px;">
+          {{ icon_globe | safe }}
+          <span style="color:#fff;">CognoSpace Delivery Dashboard {{ academic_year }}</span>
+        </td>
+        <td width="287" valign="middle" align="right" bgcolor="#0b2d52"
+            style="background-color:#0b2d52;color:#fff;font-size:11px;font-weight:700;padding:8px 20px 8px 0;">
+          02
+        </td>
+      </tr>
+    </table>
+  </td>
+</tr>
+</table><!-- /gallery-canvas -->
+
+</body>
+</html>
