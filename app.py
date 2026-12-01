@@ -188,7 +188,7 @@ with tab_generate:
 
     c1, c2, c3 = st.columns(3)
     with c1:
-        school_name = st.text_input("School Name *", value="", placeholder="e.g., Accord School")
+        school_name = st.text_input("School Name (Enter Complete Name)*", value="", placeholder="e.g., Accord School")
         school_location = st.text_input("City / Location *", value="", placeholder="e.g., Tirupati")
     with c2:
         academic_year = st.selectbox("Academic Year *", ["2026-27", "2025-26", "2027-28"], index=0)
@@ -219,7 +219,7 @@ with tab_generate:
         st.markdown(
             '<div style="font-size:14px; font-weight:400; margin-bottom:4px; line-height:1.6;">'
             'Upload School Feedback Excel File (.xlsx) * &nbsp;'
-            '<a href="YOUR_GOOGLE_SHEET_LINK_HERE" target="_blank" '
+            '<a href="https://docs.google.com/spreadsheets/d/1YOnDowKinbzM5nH7ko-Vxn9M-ueFVyIl_dwUYRD0Cko/edit?usp=drive_link" target="_blank" '
             'style="font-size:13px; color:#3898EC; text-decoration:underline; font-weight:600;">'
             '📎 View Reference Format Sheet</a>'
             '</div>',
@@ -245,7 +245,7 @@ with tab_generate:
             help="Displayed on the top-left corner of the dashboard.",
         )
     with st.expander("📸: Upload Grade-Wise Activity Photos"):
-        st.caption("Upload classroom photos for each grade. If skipped, a clean 1-page executive report is only generated.")
+        st.caption("Upload upto 4 photos for each grade. If skipped, a clean 1-page executive report is only generated.")
         grade_photo_uploads = {}
         if selected_grades:
             photo_cols = st.columns(3)
