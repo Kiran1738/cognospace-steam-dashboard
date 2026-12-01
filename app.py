@@ -478,9 +478,9 @@ st.markdown(
     <div class="footer-box">
         <strong>CognoSpace Experiential Learning</strong> &nbsp;|&nbsp;
         <a href="https://cognospace.in" target="_blank">🌐 Official Website</a>
-        <a href="https://www.linkedin.com/company/cognospace" target="_blank">💼 LinkedIn</a>
-        <a href="https://www.instagram.com/cognospace" target="_blank">📸 Instagram</a>
-        <a href="https://www.youtube.com/@cognospace" target="_blank">▶️ YouTube</a>
+        <a href="https://www.linkedin.com/company/cognospace/home/" target="_blank">💼 LinkedIn</a>
+        <a href="https://www.instagram.com/cognospace.in?knvt=ZDNlZDc0MzIxNw==" target="_blank">📸 Instagram</a>
+        <a href="https://youtube.com/@cognospace?si=gRseDb90PexKFPAy" target="_blank">▶️ YouTube</a>
     </div>
     """,
     unsafe_allow_html=True,
