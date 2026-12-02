@@ -372,15 +372,22 @@ with tab_generate:
             "School Name (Enter Complete Name) *",
             value=default_school,
             placeholder="e.g., Accord School",
+            help="Enter the full official name of the school as it should appear on the report header.",
         )
     with r1_c2:
         ay_idx = ay_options.index(default_ay) if default_ay in ay_options else ay_options.index("2026-27")
-        academic_year = st.selectbox("Academic Year *", ay_options, index=ay_idx)
+        academic_year = st.selectbox(
+            "Academic Year *",
+            ay_options,
+            index=ay_idx,
+            help="Select the current academic session (e.g., 2026-27). Must match the dates in your Excel file.",
+        )
     with r1_c3:
         school_location = st.text_input(
             "City / Location *",
             value=default_loc,
             placeholder="e.g., Tirupati",
+            help="Enter the city or town where the school campus is located.",
         )
 
     # ── ROW 2: Academic Year Start Month | Report Start Date | Report End Date ──
@@ -391,13 +398,23 @@ with tab_generate:
             "Academic Year Start Month *",
             month_options,
             index=start_m_idx,
-            help="Most Indian CBSE/ICSE schools start in April (4).",
+            help="Enter your school academic year starting month.",
         )
         academic_year_start_month = int(start_month_label.split("(")[1].replace(")", ""))
     with r2_c2:
-        date_from = st.date_input("Report Start Date *", value=default_from, format="DD/MM/YYYY")
+        date_from = st.date_input(
+            "Report Start Date *",
+            value=default_from,
+            format="DD/MM/YYYY",
+            help="Select the first day of the reporting month (e.g., 01/10/2026). Must be in the same month as Report End Date.",
+        )
     with r2_c3:
-        date_to = st.date_input("Report End Date *", value=default_to, format="DD/MM/YYYY")
+        date_to = st.date_input(
+            "Report End Date *",
+            value=default_to,
+            format="DD/MM/YYYY",
+            help="Select the last day of the same reporting month (e.g., 31/10/2026). YTD totals from the start of the academic year are calculated automatically.",
+        )
 
     # ── Auto-save entered fields into the URL ──
     st.query_params.update({
@@ -444,6 +461,18 @@ with tab_generate:
             help="Required: Upload the official school logo to display on the dashboard header.",
         )
 
+    # ── Live Date & Academic Year Validation ──
+    is_multi_month = (date_from.year != date_to.year) or (date_from.month != date_to.month)
+    if date_from > date_to:
+        st.error("⚠️ **Invalid Date Range:** **Report Start Date** cannot be later than **Report End Date**.")
+    elif is_multi_month:
+        st.error(
+            f"⚠️ **Single-Month Report Only:** Your **Report Start Date** ({date_from.strftime('%d/%m/%Y')}) and "
+            f"**Report End Date** ({date_to.strftime('%d/%m/%Y')}) are in different months. "
+            "Because this is a monthly dashboard, both dates must be within the **same calendar month** "
+            "(for example, `01/10/2026` to `31/10/2026`). Year-to-Date (YTD) totals from the start of the academic year are included automatically!"
+        )
+
     detected_grades: list[str] = []
     excel_validation_errors: list[str] = []
     ay_validation_errors: list[str] = validate_academic_year_match(
@@ -463,7 +492,7 @@ with tab_generate:
             if excel_validation_errors:
                 for err in excel_validation_errors:
                     st.error(f"❌ **Workbook Formatting Error:** {err}")
-            elif detected_grades and not ay_validation_errors:
+            elif detected_grades and not ay_validation_errors and not is_multi_month and date_from <= date_to:
                 st.info(f"📋 **Auto-Detected Grades from Workbook:** {', '.join(detected_grades)}")
         except Exception as e:
             excel_validation_errors.append(f"Could not read Excel file: {e}")
@@ -518,6 +547,12 @@ with tab_generate:
             )
         elif date_from > date_to:
             st.error("⚠️ **Invalid Date Range:** **Report Start Date** cannot be later than **Report End Date**.")
+        elif is_multi_month:
+            st.error(
+                "⚠️ **Cannot Generate Report — Multiple Months Selected:** "
+                "Please select a **Report Start Date** and **Report End Date** within the **same month** "
+                "(e.g., `01/10/2026` to `31/10/2026`). Cumulative YTD data is already calculated automatically."
+            )
         elif ay_validation_errors:
             st.error(
                 "⚠️ **Cannot Generate Report — Academic Year Mismatch:**\n\n"
@@ -708,7 +743,7 @@ with tab_guide:
 - **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
 
         ### 2. Fill All Required Details & Upload on the First Tab
-- Enter your **School Name**, **Academic Year**, **City / Location**, **Academic Year Start Month**, and **Report Date Range**.
+- Enter your **School Name**, **Academic Year**, **City / Location**, **Academic Year Start Month**, and **Report Date Range** (both dates within the same month).
 - Upload both your **School Feedback Excel File (`.xlsx`)** and your **School Logo (`.png` / `.jpg`)**.
 - Optionally upload grade-wise classroom photos for Page 2.
 
