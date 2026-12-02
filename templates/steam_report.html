@@ -247,7 +247,7 @@
   </td>
   <!-- KPIs span both right columns = 955px wide -->
   <td class="right-panel" colspan="2" height="358">
-    <div class="kpi-group-title">Monthly-{{ report_month }}</div>
+    <div class="kpi-group-title">Monthly View - {{ report_month }} {{ reporting.report_end[:4] }}</div>
     <table class="kpi-table" cellspacing="0" cellpadding="0">
       <tr>
         <td>
@@ -290,7 +290,7 @@
         </td>
       </tr>
     </table>
-    <div class="kpi-group-title" style="margin-top:8px;">Cumulative- YTD</div>
+    <div class="kpi-group-title" style="margin-top:8px;">Academic Year View (Until {{ report_month }} {{ reporting.report_end[:4] }})</div>
     <table class="kpi-table" cellspacing="0" cellpadding="0">
       <tr>
         <td>
