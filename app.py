@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from openpyxl.worksheet.datavalidation import DataValidation
 from pypdf import PdfWriter
@@ -117,6 +118,67 @@ def render_html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
         except Exception:
             continue
     return False
+
+
+def render_scaled_html_preview(raw_html: str, preview_height: int = 760) -> None:
+    """
+    Renders the exact A3 landscape report HTML (1587x1122) scaled responsively
+    to fit the browser viewport so the user can inspect the entire report before downloading.
+    """
+    scaled_wrapper = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta charset="UTF-8">
+    <style>
+      html, body {{
+        margin: 0;
+        padding: 12px;
+        background: #1e293b;
+        display: flex;
+        justify-content: center;
+        overflow-x: hidden;
+      }}
+      #preview-stage {{
+        width: 1587px;
+        height: 1122px;
+        transform-origin: top center;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        border-radius: 6px;
+        overflow: hidden;
+        background: #ffffff;
+      }}
+      #preview-frame {{
+        width: 1587px;
+        height: 1122px;
+        border: none;
+        display: block;
+      }}
+    </style>
+    </head>
+    <body>
+      <div id="preview-stage">
+        <iframe id="preview-frame" scrolling="no"></iframe>
+      </div>
+      <script>
+        const rawDoc = {raw_html!r};
+        const iframe = document.getElementById("preview-frame");
+        iframe.srcdoc = rawDoc;
+
+        function fitPreview() {{
+          const stage = document.getElementById("preview-stage");
+          const availW = Math.max(320, window.innerWidth - 32);
+          const scale = Math.min(1, availW / 1587);
+          stage.style.transform = "scale(" + scale + ")";
+          document.body.style.height = Math.ceil(1122 * scale + 24) + "px";
+        }}
+        window.addEventListener("resize", fitPreview);
+        fitPreview();
+      </script>
+    </body>
+    </html>
+    """
+    components.html(scaled_wrapper, height=preview_height, scrolling=False)
 
 
 def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str]]:
@@ -578,7 +640,7 @@ with tab_generate:
     st.divider()
     st.markdown('<div class="step-badge">STEP 3 OF 3</div>', unsafe_allow_html=True)
 
-    if st.button("🚀 CognoSpace Monthly Report", type="primary", use_container_width=True):
+    if st.button("🚀 Generate & Preview Monthly Report", type="primary", use_container_width=True):
         # ── Strict Pre-Generation Check for All Required Fields ──
         missing_fields: list[str] = []
         if not school_name or not school_name.strip():
@@ -597,33 +659,39 @@ with tab_generate:
             missing_fields.append("**School Logo (PNG/JPG)**")
 
         if missing_fields:
+            st.session_state.pop("generated_report", None)
             st.error(
                 "⚠️ **Cannot Generate Report — Missing Required Details:**\n\n"
                 "Please provide the following required fields before generating:\n"
                 + "\n".join(f"- {item}" for item in missing_fields)
             )
         elif date_from > date_to:
+            st.session_state.pop("generated_report", None)
             st.error("⚠️ **Invalid Date Range:** **Report Start Date** cannot be later than **Report End Date**.")
         elif is_multi_month:
+            st.session_state.pop("generated_report", None)
             st.error(
                 "⚠️ **Cannot Generate Report — Multiple Months Selected:** "
                 "Please select a **Report Start Date** and **Report End Date** within the **same month** "
                 "(e.g., `01/10/2026` to `31/10/2026`). Cumulative YTD data is already calculated automatically."
             )
         elif ay_validation_errors:
+            st.session_state.pop("generated_report", None)
             st.error(
                 "⚠️ **Cannot Generate Report — Academic Year Mismatch:**\n\n"
                 + "\n".join(f"- {err}" for err in ay_validation_errors)
             )
         elif excel_validation_errors:
+            st.session_state.pop("generated_report", None)
             st.error(
                 "⚠️ **Cannot Generate Report — Please Fix the Excel Formatting Errors Shown Above:**\n\n"
                 + "\n".join(f"- {err}" for err in excel_validation_errors)
             )
         elif not detected_grades:
+            st.session_state.pop("generated_report", None)
             st.error("⚠️ No active Roman numeral grades (`I`–`X`) were found in your uploaded Excel workbook.")
         else:
-            with st.spinner("Validating Excel data, building charts, and rendering your PDF report..."):
+            with st.spinner("Validating Excel data, building charts, and rendering your report preview..."):
                 try:
                     with tempfile.TemporaryDirectory() as tmp_dir:
                         tmp_path = Path(tmp_dir)
@@ -648,20 +716,10 @@ with tab_generate:
                         analyzer.load()
                         metrics = analyzer.compute_metrics()
 
-                        reporting_info = metrics.get("reporting", {})
-                        invalid_dates = reporting_info.get("invalid_date_count", 0)
-                        invalid_details = reporting_info.get("invalid_date_details", [])
-                        if invalid_dates > 0:
-                            detail_str = f" — specifically {', '.join(invalid_details)}" if invalid_details else ""
-                            st.warning(
-                                f"⚠️ **Data Check:** {invalid_dates} date cell(s) in your `Feedback` sheet could not "
-                                f"be parsed{detail_str}. Those rows were excluded until fixed."
-                            )
-
                         report_month = date_to.strftime("%B")
                         charts = build_all_charts(metrics, report_month)
 
-                        # Encode the mandatory uploaded School Logo (never defaults to CGR logo)
+                        # Encode the mandatory uploaded School Logo
                         b64_logo = base64.b64encode(uploaded_school_logo.getvalue()).decode()
                         mime_logo = uploaded_school_logo.type or "image/png"
                         school_logo_uri = f"data:{mime_logo};base64,{b64_logo}"
@@ -733,11 +791,13 @@ with tab_generate:
                         p1_html_path.write_text(p1_html, encoding="utf-8")
 
                         if not render_html_to_pdf(p1_html_path, p1_pdf_path):
+                            st.session_state.pop("generated_report", None)
                             st.error("❌ PDF generation failed on the server. Please verify `packages.txt` includes `chromium`.")
                         else:
                             writer = PdfWriter()
                             writer.append(str(p1_pdf_path))
 
+                            p2_html = None
                             if gallery_rows:
                                 p2_html = env.get_template("steam_report_gallery.html").render(**context)
                                 p2_html_path = tmp_path / "page2.html"
@@ -750,33 +810,79 @@ with tab_generate:
                             writer.write(final_buf)
                             final_pdf_bytes = final_buf.getvalue()
 
-                            st.success(f"✅ Dashboard successfully generated for **{school_name} — {report_month} {academic_year}**!")
-
-                            # Live On-Screen KPI Preview
-                            mk = metrics["monthly_kpis"]
-                            ck = metrics["cumulative_kpis"]
-                            k1, k2, k3, k4, k5 = st.columns(5)
-                            k1.metric("Grades Covered", f"{mk['grades_covered']} ({mk['grades_range']})")
-                            k2.metric("Monthly Activities", mk["total_activities"])
-                            k3.metric("Monthly Sessions", mk["total_sessions"])
-                            k4.metric("Monthly No-Shows", mk["total_no_shows"])
-                            k5.metric("YTD Completion", f"{ck['completion_rate']}%")
-
                             safe_name = "".join(c if c.isalnum() else "_" for c in school_name.strip())
-                            st.download_button(
-                                label="📥 Download Official PDF Report",
-                                data=final_pdf_bytes,
-                                file_name=f"{safe_name}_CognoSpace_Dashboard_{report_month}.pdf",
-                                mime="application/pdf",
-                                type="primary",
-                                use_container_width=True,
-                            )
+                            st.session_state["generated_report"] = {
+                                "school_name": school_name.strip(),
+                                "report_month": report_month,
+                                "academic_year": academic_year,
+                                "file_name": f"{safe_name}_CognoSpace_Dashboard_{report_month}.pdf",
+                                "pdf_bytes": final_pdf_bytes,
+                                "p1_html": p1_html,
+                                "p2_html": p2_html,
+                                "monthly_kpis": metrics["monthly_kpis"],
+                                "cumulative_kpis": metrics["cumulative_kpis"],
+                                "reporting": metrics.get("reporting", {}),
+                            }
                 except KeyError as ke:
+                    st.session_state.pop("generated_report", None)
                     st.error(f"❌ **Missing Column in Excel:** {ke}. Please check the Educator Guide tab for required column names.")
                 except ValueError as ve:
+                    st.session_state.pop("generated_report", None)
                     st.error(f"❌ **Configuration Error:** {ve}")
                 except Exception as exc:
+                    st.session_state.pop("generated_report", None)
                     st.error(f"❌ **Unexpected Error:** {exc}")
+
+    # ── Persistent Full-Report Preview & Download Section ──
+    if "generated_report" in st.session_state:
+        rep = st.session_state["generated_report"]
+        reporting_info = rep.get("reporting", {})
+        invalid_dates = reporting_info.get("invalid_date_count", 0)
+        invalid_details = reporting_info.get("invalid_date_details", [])
+        if invalid_dates > 0:
+            detail_str = f" — specifically {', '.join(invalid_details)}" if invalid_details else ""
+            st.warning(
+                f"⚠️ **Data Check:** {invalid_dates} date cell(s) in your `Feedback` sheet could not "
+                f"be parsed{detail_str}. Those rows were excluded until fixed."
+            )
+
+        st.success(
+            f"✅ Report ready for **{rep['school_name']} — {rep['report_month']} {rep['academic_year']}**! "
+            "Review the full preview below before downloading."
+        )
+
+        # Live On-Screen KPI Summary
+        mk = rep["monthly_kpis"]
+        ck = rep["cumulative_kpis"]
+        k1, k2, k3, k4, k5 = st.columns(5)
+        k1.metric("Grades Covered", f"{mk['grades_covered']} ({mk['grades_range']})")
+        k2.metric("Monthly Activities", mk["total_activities"])
+        k3.metric("Monthly Sessions", mk["total_sessions"])
+        k4.metric("Monthly No-Shows", mk["total_no_shows"])
+        k5.metric("YTD Completion", f"{ck['completion_rate']}%")
+
+        # Full-Page Interactive Report Preview
+        st.markdown("### 👁️ Full Report Preview")
+        if rep.get("p2_html"):
+            prev_tab1, prev_tab2 = st.tabs([
+                "📄 Page 1 — Executive STEAM Dashboard",
+                "📸 Page 2 — Activity Showcase Gallery",
+            ])
+            with prev_tab1:
+                render_scaled_html_preview(rep["p1_html"], preview_height=820)
+            with prev_tab2:
+                render_scaled_html_preview(rep["p2_html"], preview_height=820)
+        else:
+            render_scaled_html_preview(rep["p1_html"], preview_height=820)
+
+        st.download_button(
+            label="📥 Download Official PDF Report",
+            data=rep["pdf_bytes"],
+            file_name=rep["file_name"],
+            mime="application/pdf",
+            type="primary",
+            use_container_width=True,
+        )
 
 # ══════════════════════════════════════════════════════════════
 # TAB 2: EDUCATOR GUIDE & SAMPLE TEMPLATE
@@ -807,8 +913,8 @@ with tab_guide:
 - Upload both your **School Feedback Excel File (`.xlsx`)** and your **School Logo (`.png` / `.jpg`)** — active grades and academic year start month are detected automatically.
 - Optionally upload grade-wise classroom photos for Page 2.
 
-        ### 3. Generate & Download
-- Click **CognoSpace Monthly Report**, verify the summary numbers shown on screen, and click **Download Official PDF Report**.
+        ### 3. Preview & Download
+- Click **Generate & Preview Monthly Report**, inspect the full-page preview on screen, and click **Download Official PDF Report**.
         """
     )
 
