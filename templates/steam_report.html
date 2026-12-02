@@ -73,10 +73,17 @@
     margin-top: 25px;
     letter-spacing: 0.2px;
   }
+  .title-brand a {
+    display: inline-block;
+    text-decoration: none;
+  }
   .title-brand img {
-    width: 190px;
+    width: 260px;
     height: auto;
     vertical-align: middle;
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: crisp-edges;
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35));
   }
   .title-sub {
     font-family: 'Poppins', sans-serif;
@@ -240,7 +247,11 @@
           </div>
         </td>
       </tr></table>
-      <div class="title-brand">{% if company_logo %}<img src="{{ company_logo }}" alt="{{ company_name }}">{% else %}CognoSpace{% endif %}</div>
+      <div class="title-brand">
+        <a href="https://cognospace.in" target="_blank" title="Visit CognoSpace Official Website">
+          {% if company_logo %}<img src="{{ company_logo }}" alt="{{ company_name }}">{% else %}CognoSpace{% endif %}
+        </a>
+      </div>
       <div class="title-sub">Delivery Dashboard - <span class="month-name">{{ report_month }}</span></div>
       <div class="pill-year">ACADEMIC YEAR {{ academic_year }}</div><br>
     </div>
