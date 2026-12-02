@@ -30,7 +30,7 @@ def donut_svg(
     size: int = 130,
     center_html: str | None = None,
 ) -> str:
-    """Donut chart as inline SVG (wkhtmltopdf-safe)."""
+    """Donut chart as inline SVG (Chromium/wkhtmltopdf-safe)."""
     if not segments:
         segments = [{"percent": 100, "color": "#E8EEF7"}]
 
@@ -63,7 +63,6 @@ def donut_svg(
             f"L {x3:.2f} {y3:.2f} A {ri} {ri} 0 {large} 0 {x4:.2f} {y4:.2f} Z"
         )
         paths.append(f'<path d="{d}" fill="{seg["color"]}"/>')
-        # Draw percentage labels only on major slices (>= 5%) and exclude "Others"
         if pct >= 5 and seg.get("name") != "Others":
             mid = start + sweep / 2
             lx, ly = _polar(cx, cy, (ro + ri) / 2, mid)
@@ -174,10 +173,7 @@ def _hex_image(uri: str, uid: str, hex_pts: str) -> str:
 
 
 def hex_photos_stack(s1: str, s2: str, s3: str) -> str:
-    """
-    Three overlapping hexagonal student photos (student1, student2, student3)
-    arranged like the reference dashboard header.
-    """
+    """Three overlapping hexagonal student photos."""
     slots = [("a", s1, 12, 0), ("b", s2, 0, 58), ("c", s3, 18, 116)]
     hex_pts = "46,4 88,26 88,74 46,96 4,74 4,26"
     w, h = 120, 200
@@ -226,73 +222,27 @@ def cognospace_brand(logo_uri: str, company_name: str) -> str:
     )
 
 
-def _bar_gradient_defs(bar_chart: list[dict[str, Any]]) -> tuple[str, list[str]]:
-    """Gradient fills per bar (wkhtmltopdf-safe solid + gradient)."""
-    pairs = [
-        ("#66BB6A", "#43A047"),
-        ("#9CCC65", "#7CB342"),
-        ("#FFCA28", "#FFA000"),
-        ("#FFB74D", "#FB8C00"),
-        ("#42A5F5", "#1E88E5"),
-        ("#5C6BC0", "#3949AB"),
-        ("#AB47BC", "#8E24AA"),
-        ("#26C6DA", "#00ACC1"),
-    ]
-    defs: list[str] = []
-    fills: list[str] = []
-    for i, b in enumerate(bar_chart):
-        c1 = b.get("color", pairs[i % len(pairs)][0])
-        c2 = pairs[i % len(pairs)][1]
-        gid = f"barG{i}"
-        defs.append(
-            f'<linearGradient id="{gid}" x1="0" y1="0" x2="0" y2="1">'
-            f'<stop offset="0%" stop-color="{c1}"/>'
-            f'<stop offset="100%" stop-color="{c2}"/>'
-            f"</linearGradient>"
-        )
-        fills.append(f"url(#{gid})")
-    return "".join(defs), fills
-
-
-def _get_orange_intensity(value: int, max_val: int) -> str:
-    """Return orange color with intensity based on value (lighter for low, darker for high)."""
-    if max_val == 0:
-        return "#FFB74D"
-    intensity = value / max_val
-    r = int(255 - (intensity * 50))
-    g = int(224 - (intensity * 100))
-    b = int(178 - (intensity * 178))
-    return f"#{r:02x}{g:02x}{b:02x}"
-
-
-def _get_red_intensity(value: int, max_val: int) -> str:
-    """Return red color with intensity based on value (lighter for low, darker for high)."""
-    if max_val == 0:
-        return "#EF5350"
-    intensity = value / max_val
-    r = int(255 - (intensity * 70))
-    g = int(205 - (intensity * 180))
-    b = int(210 - (intensity * 190))
-    return f"#{r:02x}{g:02x}{b:02x}"
-
-
 def bar_chart_svg(bar_chart: list[dict[str, Any]], width: int = 470, height: int = 205, max_value: int = None) -> str:
     if not bar_chart:
         return f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"></svg>'
 
     max_val = max_value if max_value else max(b["value"] for b in bar_chart) or 1
-    n_grades = len(bar_chart) // 3
-    pad_l, pad_b, pad_t = 30, 35, 28
+    n_grades = max(1, len(bar_chart) // 3)
+    # Extra left padding if Y-axis has 3- or 4-digit numbers
+    pad_l = 38 if max_val >= 100 else 30
+    pad_b, pad_t = 35, 32
     chart_w = width - pad_l - 12
     chart_h = height - pad_b - pad_t
-    bar_w = max(8, (chart_w / n_grades) * 0.24)
-    bar_gap = 0
     grade_gap = chart_w / n_grades
+    bar_w = max(7.0, min(22.0, grade_gap * 0.25))
+    bar_gap = 1.0
+
+    # Auto-scale value label font size when many grades or 3-digit numbers exist
+    val_fs = 8.0 if (n_grades >= 8 or max_val >= 100) else 9.5
 
     grad_defs = []
     for i in range(len(bar_chart)):
-        bar_type = i % 3  # 0=monthly, 1=cumulative, 2=planned
-
+        bar_type = i % 3
         if bar_type == 0:
             light_r, light_g, light_b = 255, 200, 150
             dark_r, dark_g, dark_b = 255, 140, 0
@@ -311,41 +261,41 @@ def bar_chart_svg(bar_chart: list[dict[str, Any]], width: int = 470, height: int
             f'</linearGradient>'
         )
 
+    halo_style = 'paint-order:stroke;stroke:#ffffff;stroke-width:2.5px;stroke-linejoin:round;'
     bars = []
     for i in range(0, len(bar_chart), 3):
         grade = bar_chart[i]["grade"]
+        cluster_w = (bar_w * 3) + (bar_gap * 2)
+        x_monthly = pad_l + (i // 3) * grade_gap + max(2.0, (grade_gap - cluster_w) / 2)
+
         b_monthly = bar_chart[i]
-        x_monthly = pad_l + (i // 3) * grade_gap
         h_monthly = (b_monthly["value"] / max_val) * chart_h if max_val else 0
         y_monthly = pad_t + chart_h - h_monthly
-        fill_monthly = f"url(#barGrad{i})"
 
         b_cumulative = bar_chart[i + 1]
         x_cumulative = x_monthly + bar_w + bar_gap
         h_cumulative = (b_cumulative["value"] / max_val) * chart_h if max_val else 0
         y_cumulative = pad_t + chart_h - h_cumulative
-        fill_cumulative = f"url(#barGrad{i + 1})"
 
         b_planned = bar_chart[i + 2]
         x_planned = x_cumulative + bar_w + bar_gap
         h_planned = (b_planned["value"] / max_val) * chart_h if max_val else 0
         y_planned = pad_t + chart_h - h_planned
-        fill_planned = f"url(#barGrad{i + 2})"
 
         bars.append(
             f'<rect x="{x_monthly:.1f}" y="{y_monthly:.1f}" width="{bar_w:.1f}" height="{max(h_monthly, 3):.1f}" '
-            f'fill="{fill_monthly}" rx="4" stroke="#ffffff" stroke-width="0.5"/>'
-            f'<text x="{x_monthly + bar_w/2:.1f}" y="{max(y_monthly - 2, pad_t + 10):.1f}" text-anchor="middle" '
-            f'font-size="10" font-weight="700" fill="#0b2d52">{b_monthly["value"]}</text>'
+            f'fill="url(#barGrad{i})" rx="3" stroke="#ffffff" stroke-width="0.5"/>'
+            f'<text x="{x_monthly + bar_w/2:.1f}" y="{max(y_monthly - 3, pad_t - 2):.1f}" text-anchor="middle" '
+            f'font-size="{val_fs}" font-weight="700" fill="#0b2d52" style="{halo_style}">{b_monthly["value"]}</text>'
             f'<rect x="{x_cumulative:.1f}" y="{y_cumulative:.1f}" width="{bar_w:.1f}" height="{max(h_cumulative, 3):.1f}" '
-            f'fill="{fill_cumulative}" rx="4" stroke="#ffffff" stroke-width="0.5"/>'
-            f'<text x="{x_cumulative + bar_w/2:.1f}" y="{max(y_cumulative - 2, pad_t + 10):.1f}" text-anchor="middle" '
-            f'font-size="10" font-weight="700" fill="#0b2d52">{b_cumulative["value"]}</text>'
+            f'fill="url(#barGrad{i + 1})" rx="3" stroke="#ffffff" stroke-width="0.5"/>'
+            f'<text x="{x_cumulative + bar_w/2:.1f}" y="{max(y_cumulative - 3, pad_t - 2):.1f}" text-anchor="middle" '
+            f'font-size="{val_fs}" font-weight="700" fill="#0b2d52" style="{halo_style}">{b_cumulative["value"]}</text>'
             f'<rect x="{x_planned:.1f}" y="{y_planned:.1f}" width="{bar_w:.1f}" height="{max(h_planned, 3):.1f}" '
-            f'fill="{fill_planned}" rx="4" stroke="#ffffff" stroke-width="0.5"/>'
-            f'<text x="{x_planned + bar_w/2:.1f}" y="{max(y_planned - 2, pad_t + 10):.1f}" text-anchor="middle" '
-            f'font-size="10" font-weight="700" fill="#0b2d52">{b_planned["value"]}</text>'
-            f'<text x="{x_monthly + (bar_w * 1.5) + bar_gap:.1f}" y="{height - 12}" text-anchor="middle" '
+            f'fill="url(#barGrad{i + 2})" rx="3" stroke="#ffffff" stroke-width="0.5"/>'
+            f'<text x="{x_planned + bar_w/2:.1f}" y="{max(y_planned - 3, pad_t - 2):.1f}" text-anchor="middle" '
+            f'font-size="{val_fs}" font-weight="700" fill="#0b2d52" style="{halo_style}">{b_planned["value"]}</text>'
+            f'<text x="{x_monthly + cluster_w / 2:.1f}" y="{height - 12}" text-anchor="middle" '
             f'font-size="10" font-weight="600" fill="#5a6b7d">{_esc(grade)}</text>'
         )
 
@@ -360,7 +310,6 @@ def bar_chart_svg(bar_chart: list[dict[str, Any]], width: int = 470, height: int
             f'font-size="10" fill="#8899aa">{val}</text>'
         )
 
-    # Legend with uniform spacing
     legend = []
     legend_y = 8
     bar_legend_items = [
@@ -392,55 +341,88 @@ def bar_chart_svg(bar_chart: list[dict[str, Any]], width: int = 470, height: int
 
 
 def line_chart_svg(monthly: dict[str, Any], width: int = 470, height: int = 200) -> str:
+    """Collision-proof dual-series line chart (Monthly vs YTD Cumulative Sessions)."""
     labels = monthly["labels"]
     sessions = monthly["sessions"]
     cumulative_sessions = monthly.get("cumulative_sessions", [])
     last_month_idx = monthly.get("last_month_idx", len(labels) - 1)
     max_v = monthly.get("max_value") or (max(sessions or [0]) if sessions else 1)
 
-    pad_l, pad_r, pad_t, pad_b = 32, 12, 34, 26
+    # Extra left padding for 3- or 4-digit numbers and extra top headroom so top labels never clip legend
+    pad_l = 38 if max_v >= 100 else 32
+    pad_r, pad_t, pad_b = 16, 40, 26
     cw = width - pad_l - pad_r
     ch = height - pad_t - pad_b
     n = len(labels) - 1 if len(labels) > 1 else 1
+    base_y = pad_t + ch
 
-    def series_points(values: list[int], up_to_idx: int = None) -> str:
+    # Slightly tighter font when 4-digit numbers (1000+) appear across many months
+    lbl_fs = "8" if max_v >= 1000 else "9"
+    halo = 'paint-order:stroke;stroke:#ffffff;stroke-width:3px;stroke-linejoin:round;'
+
+    def get_xy(idx: int, val: int) -> tuple[float, float]:
+        x = pad_l + (idx / n) * cw
+        y = pad_t + ch - (val / max_v) * ch
+        return x, y
+
+    def series_points(values: list[int], up_to_idx: int) -> str:
         pts = []
-        end_idx = up_to_idx if up_to_idx is not None else len(values) - 1
         for i, v in enumerate(values):
-            if i > end_idx:
+            if i > up_to_idx:
                 break
-            x = pad_l + (i / n) * cw
-            y = pad_t + ch - (v / max_v) * ch
+            x, y = get_xy(i, v)
             pts.append(f"{x:.1f},{y:.1f}")
         return " ".join(pts)
 
-    def markers(values: list[int], color: str, up_to_idx: int = None) -> str:
+    def markers(values: list[int], color: str, up_to_idx: int) -> str:
         m = []
-        end_idx = up_to_idx if up_to_idx is not None else len(values) - 1
         for i, v in enumerate(values):
-            if i > end_idx:
+            if i > up_to_idx:
                 break
-            x = pad_l + (i / n) * cw
-            y = pad_t + ch - (v / max_v) * ch
+            x, y = get_xy(i, v)
             m.append(
-                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3" fill="{color}" '
-                f'stroke="#fff" stroke-width="1"/>'
+                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.2" fill="{color}" '
+                f'stroke="#fff" stroke-width="1.2"/>'
             )
         return "".join(m)
 
-    def number_labels(values: list[int], color: str, up_to_idx: int = None) -> str:
-        lbls = []
-        end_idx = up_to_idx if up_to_idx is not None else len(values) - 1
-        for i, v in enumerate(values):
-            if i > end_idx:
-                break
-            x = pad_l + (i / n) * cw
-            y = pad_t + ch - (v / max_v) * ch
-            lbls.append(
-                f'<text x="{x:.1f}" y="{y - 8:.1f}" text-anchor="middle" '
-                f'font-size="9" font-weight="700" fill="{color}">{v}</text>'
+    # Smart collision-free label placement for both series
+    smart_labels: list[str] = []
+    for i in range(min(len(labels), last_month_idx + 1)):
+        m_val = sessions[i] if i < len(sessions) else 0
+        c_val = cumulative_sessions[i] if i < len(cumulative_sessions) else 0
+        x, y_m = get_xy(i, m_val)
+        _, y_c = get_xy(i, c_val)
+
+        if m_val == c_val:
+            # First active month where Monthly == YTD: draw ONE clean label above the shared point
+            ly = max(pad_t - 10, y_c - 9)
+            smart_labels.append(
+                f'<text x="{x:.1f}" y="{ly:.1f}" text-anchor="middle" '
+                f'font-size="{lbl_fs}" font-weight="700" fill="#1E88E5" style="{halo}">{c_val}</text>'
             )
-        return "".join(lbls)
+        else:
+            # YTD Cumulative (Blue): always sits ABOVE the blue line
+            ly_c = max(pad_t - 10, y_c - 8)
+            smart_labels.append(
+                f'<text x="{x:.1f}" y="{ly_c:.1f}" text-anchor="middle" '
+                f'font-size="{lbl_fs}" font-weight="700" fill="#1E88E5" style="{halo}">{c_val}</text>'
+            )
+
+            # Monthly Sessions (Orange): place BELOW the orange dot if blue line is close above it (< 28px),
+            # otherwise place slightly above the orange dot (clamped safely away from blue & baseline)
+            vertical_gap = abs(y_m - y_c)
+            if vertical_gap < 28 and (base_y - y_m) >= 14:
+                ly_m = min(base_y - 3, y_m + 13)
+            elif (y_m - ly_c) < 13:
+                ly_m = min(base_y - 3, y_m + 13)
+            else:
+                ly_m = y_m - 7
+
+            smart_labels.append(
+                f'<text x="{x:.1f}" y="{ly_m:.1f}" text-anchor="middle" '
+                f'font-size="{lbl_fs}" font-weight="700" fill="#e67e00" style="{halo}">{m_val}</text>'
+            )
 
     month_labels = ""
     for i, lbl in enumerate(labels):
@@ -457,7 +439,7 @@ def line_chart_svg(monthly: dict[str, Any], width: int = 470, height: int = 200)
         grid.append(
             f'<line x1="{pad_l}" y1="{gy:.1f}" x2="{width - pad_r}" y2="{gy:.1f}" '
             f'stroke="#eef2f7" stroke-width="1"/>'
-            f'<text x="{pad_l - 3}" y="{gy + 3:.1f}" text-anchor="end" '
+            f'<text x="{pad_l - 4}" y="{gy + 3:.1f}" text-anchor="end" '
             f'font-size="9" fill="#8899aa">{val}</text>'
         )
 
@@ -470,7 +452,6 @@ def line_chart_svg(monthly: dict[str, Any], width: int = 470, height: int = 200)
         first = points.split()[0]
         last = points.split()[-1]
         lx = last.split(",")[0]
-        base_y = pad_t + ch
         return (
             f'<polygon points="{first} {points} {lx},{base_y:.1f} {first.split(",")[0]},{base_y:.1f}" '
             f'fill="{color}" fill-opacity="0.12" stroke="none"/>'
@@ -482,19 +463,18 @@ def line_chart_svg(monthly: dict[str, Any], width: int = 470, height: int = 200)
         f'{"".join(grid)}'
         f"{area_fill(sess_pts, '#f39c12')}"
         f'<polyline fill="none" stroke="#f39c12" stroke-width="2.5" points="{sess_pts}"/>'
-        f'{markers(sessions, "#f39c12", up_to_idx=last_month_idx)}'
-        f'{number_labels(sessions, "#f39c12", up_to_idx=last_month_idx)}'
         f'<polyline fill="none" stroke="#1E88E5" stroke-width="2.5" points="{cum_pts}"/>'
+        f'{markers(sessions, "#f39c12", up_to_idx=last_month_idx)}'
         f'{markers(cumulative_sessions, "#1E88E5", up_to_idx=last_month_idx)}'
-        f'{number_labels(cumulative_sessions, "#1E88E5", up_to_idx=last_month_idx)}'
-        f'<line x1="{pad_l}" y1="{pad_t + ch}" x2="{width - pad_r}" y2="{pad_t + ch}" '
+        f'{"".join(smart_labels)}'
+        f'<line x1="{pad_l}" y1="{base_y}" x2="{width - pad_r}" y2="{base_y}" '
         f'stroke="#b0bec5" stroke-width="1.5"/>'
         f"{month_labels}"
-        f'<g transform="translate({pad_l}, 5)">'
+        f'<g transform="translate({pad_l}, 4)">'
         f'<rect x="0" y="0" width="10" height="10" fill="#f39c12" rx="2"/>'
-        f'<text x="15" y="10" font-size="11" fill="#5a6b7d">Monthly Sessions</text>'
+        f'<text x="15" y="9" font-size="11" fill="#5a6b7d">Monthly Sessions</text>'
         f'<rect x="130" y="0" width="10" height="10" fill="#1E88E5" rx="2"/>'
-        f'<text x="145" y="10" font-size="11" fill="#5a6b7d">YTD Cumulative Sessions</text>'
+        f'<text x="145" y="9" font-size="11" fill="#5a6b7d">YTD Cumulative Sessions</text>'
         f'</g>'
         f'</svg>'
     )
@@ -562,7 +542,6 @@ def icon_check() -> str:
 
 
 def icon_observation(index: int) -> str:
-    """Science flask, code, school, target — matching reference icons."""
     icons = [
         ('#e8f5e9',
          '<path fill="#27AE60" d="M6 3h4v4l3 7a2 2 0 01-2 2H5a2 2 0 01-2-2l3-7V3z"/>'
@@ -606,138 +585,6 @@ def _hex_rgb(hex_color: str) -> tuple[int, int, int]:
     return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
 
 
-def bar_chart_png(bar_chart: list[dict[str, Any]], width: int = 470, height: int = 205, max_value: int = None) -> str:
-    """Raster bar chart — renders reliably in wkhtmltopdf PDF."""
-    img = Image.new("RGB", (width, height), "#FFFFFF")
-    draw = ImageDraw.Draw(img)
-    if not bar_chart:
-        return _png_data_uri(img)
-
-    pad_l, pad_b, pad_t = 30, 35, 28
-    chart_w = width - pad_l - 12
-    chart_h = height - pad_b - pad_t
-    max_val = max_value if max_value else max(b["value"] for b in bar_chart) or 1
-    n_grades = len(bar_chart) // 2
-    bar_w = max(10, int((chart_w / n_grades) * 0.35))
-    bar_gap = 0
-    grade_gap = chart_w / n_grades
-
-    for tick in range(5):
-        gy = pad_t + chart_h - (tick / 4) * chart_h
-        draw.line([(pad_l, gy), (width - 8, gy)], fill="#DDE5EF", width=1)
-        val = int(max_val * tick / 4)
-        draw.text((pad_l - 22, gy - 5), str(val), fill="#8899AA")
-
-    draw.line(
-        [(pad_l, pad_t + chart_h), (width - 8, pad_t + chart_h)],
-        fill="#B0BEC5",
-        width=2,
-    )
-
-    for i in range(0, len(bar_chart), 2):
-        grade = bar_chart[i]["grade"]
-        b_monthly = bar_chart[i]
-        x_monthly = pad_l + (i // 2) * grade_gap
-        h_monthly = (b_monthly["value"] / max_val) * chart_h if max_val else 0
-        y_monthly = pad_t + chart_h - h_monthly
-        num_strips = 20
-        for strip in range(num_strips):
-            strip_h = h_monthly / num_strips
-            strip_y = y_monthly + strip * strip_h
-            strip_intensity = strip / num_strips
-            r = 255
-            g = int(200 - (60 * strip_intensity))
-            b = int(150 - (150 * strip_intensity))
-            draw.rectangle([x_monthly, strip_y, x_monthly + bar_w, strip_y + strip_h + 1], fill=(r, g, b))
-        tw_val = len(str(b_monthly["value"])) * 4
-        draw.text((x_monthly + bar_w / 2 - tw_val, max(y_monthly - 14, pad_t)), str(b_monthly["value"]), fill="#0B2D52")
-
-        b_cumulative = bar_chart[i + 1]
-        x_cumulative = x_monthly + bar_w + bar_gap
-        h_cumulative = (b_cumulative["value"] / max_val) * chart_h if max_val else 0
-        y_cumulative = pad_t + chart_h - h_cumulative
-        for strip in range(num_strips):
-            strip_h = h_cumulative / num_strips
-            strip_y = y_cumulative + strip * strip_h
-            strip_intensity = strip / num_strips
-            r = int(255 - (35 * strip_intensity))
-            g = int(180 - (160 * strip_intensity))
-            b = int(180 - (160 * strip_intensity))
-            draw.rectangle([x_cumulative, strip_y, x_cumulative + bar_w, strip_y + strip_h + 1], fill=(r, g, b))
-        tw_val_c = len(str(b_cumulative["value"])) * 4
-        draw.text((x_cumulative + bar_w / 2 - tw_val_c, max(y_cumulative - 14, pad_t)), str(b_cumulative["value"]), fill="#0B2D52")
-
-        tw_grade = len(str(grade)) * 4
-        draw.text((x_monthly + bar_w + bar_gap / 2 - tw_grade, height - 18), str(grade), fill="#5A6B7D")
-
-    draw.rectangle([pad_l, 8, pad_l + 10, 18], fill=_hex_rgb("#FF9800"))
-    draw.text((pad_l + 15, 6), "Monthly", fill="#5A6B7D")
-    draw.rectangle([pad_l + 85, 8, pad_l + 95, 18], fill=_hex_rgb("#F44336"))
-    draw.text((pad_l + 100, 6), "Cumulative", fill="#5A6B7D")
-
-    return _png_data_uri(img)
-
-
-def line_chart_png(monthly: dict[str, Any], width: int = 470, height: int = 200) -> str:
-    """Raster line chart — renders reliably in wkhtmltopdf PDF."""
-    img = Image.new("RGB", (width, height), "#FFFFFF")
-    draw = ImageDraw.Draw(img)
-    labels = monthly["labels"]
-    sessions = monthly["sessions"]
-    cumulative_sessions = monthly.get("cumulative_sessions", [])
-    last_month_idx = monthly.get("last_month_idx", len(labels) - 1)
-    max_v = monthly.get("max_value") or (max(sessions or [0]) if sessions else 1)
-
-    pad_l, pad_r, pad_t, pad_b = 32, 12, 36, 26
-    cw = width - pad_l - pad_r
-    ch = height - pad_t - pad_b
-    n = len(labels) - 1 if len(labels) > 1 else 1
-
-    def pts(values: list[int], up_to_idx: int = None) -> list[tuple[float, float]]:
-        out = []
-        end_idx = up_to_idx if up_to_idx is not None else len(values) - 1
-        for i, v in enumerate(values):
-            if i > end_idx:
-                break
-            x = pad_l + (i / n) * cw
-            y = pad_t + ch - (v / max_v) * ch
-            out.append((x, y))
-        return out
-
-    for tick in range(5):
-        gy = pad_t + ch - (tick / 4) * ch
-        draw.line([(pad_l, gy), (width - pad_r, gy)], fill="#EEF2F7", width=1)
-        draw.text((pad_l - 26, gy - 5), str(int(max_v * tick / 4)), fill="#8899AA")
-
-    draw.line([(pad_l, pad_t + ch), (width - pad_r, pad_t + ch)], fill="#B0BEC5", width=2)
-
-    sess = pts(sessions)
-    cum = pts(cumulative_sessions, up_to_idx=last_month_idx)
-
-    def draw_series(points: list[tuple[float, float]], color: str, width_line: int = 2) -> None:
-        if len(points) >= 2:
-            draw.line(points, fill=_hex_rgb(color), width=width_line)
-        for x, y in points:
-            draw.ellipse([x - 3, y - 3, x + 3, y + 3], fill=_hex_rgb(color), outline="#FFFFFF")
-
-    draw_series(sess, "#F39C12", 3)
-    draw_series(cum, "#1E88E5", 3)
-
-    for i, (x, y) in enumerate(sess):
-        val = sessions[i]
-        text = str(val)
-        bbox = draw.textbbox((0, 0), text)
-        tw = bbox[2] - bbox[0]
-        th = bbox[3] - bbox[1]
-        draw.text((x - tw / 2, y - th - 10), text, fill="#F39C12")
-
-    for i, lbl in enumerate(labels):
-        x = pad_l + (i / n) * cw
-        draw.text((x - 8, height - 14), lbl, fill="#5A6B7D")
-
-    return _png_data_uri(img)
-
-
 def stacked_bar_chart_svg(
     grade_module_data: list[dict[str, Any]],
     module_color_assignment: dict[str, str],
@@ -755,11 +602,12 @@ def stacked_bar_chart_svg(
     if max_total < 5:
         max_total = 5
 
-    pad_l, pad_b, pad_t = 28, 26, 22
+    pad_l = 34 if max_total >= 100 else 28
+    pad_b, pad_t = 26, 24
     chart_w = width - pad_l - 6
     chart_h = height - pad_b - pad_t
     n_grades = len(grade_module_data)
-    bar_w = max(12, (chart_w / n_grades) * 0.6)
+    bar_w = max(12.0, min(52.0, (chart_w / n_grades) * 0.58))
     grade_gap = chart_w / n_grades
 
     bars = []
@@ -779,12 +627,13 @@ def stacked_bar_chart_svg(
 
             bars.append(
                 f'<rect x="{x:.1f}" y="{y:.1f}" width="{bar_w:.1f}" height="{max(h, 2):.1f}" '
-                f'fill="{color}" stroke="#ffffff" stroke-width="0.4"/>'
+                f'fill="{color}" stroke="#ffffff" stroke-width="0.6"/>'
             )
-            if h > 9:
+            if h >= 11:
+                seg_fs = 7.5 if count >= 100 else 8.5
                 bars.append(
-                    f'<text x="{x + bar_w/2:.1f}" y="{y + h/2 + 2.2:.1f}" text-anchor="middle" '
-                    f'font-size="7" font-weight="700" fill="#ffffff">{count}</text>'
+                    f'<text x="{x + bar_w/2:.1f}" y="{y + h/2 + 2.8:.1f}" text-anchor="middle" '
+                    f'font-size="{seg_fs}" font-weight="700" fill="#ffffff">{count}</text>'
                 )
             current_y = y
 
@@ -804,7 +653,7 @@ def stacked_bar_chart_svg(
             f'font-size="9" fill="#8899aa">{val}</text>'
         )
 
-    # Legend with uniform spacing between every module item
+    # Uniform legend spacing across all modules
     legend = []
     cursor_x = float(pad_l)
     legend_y = 4
@@ -835,92 +684,7 @@ def stacked_bar_chart_svg(
     )
 
 
-def stacked_bar_chart_png(
-    grade_module_data: list[dict[str, Any]],
-    module_color_assignment: dict[str, str],
-    width: int = 470,
-    height: int = 205,
-    title: str = "Module Distribution"
-) -> str:
-    img = Image.new("RGB", (width, height), "#FFFFFF")
-    draw = ImageDraw.Draw(img)
-    if not grade_module_data:
-        return _png_data_uri(img)
-
-    max_total = max(
-        sum(m["count"] for m in grade_data["modules"])
-        for grade_data in grade_module_data
-    ) or 1
-    if max_total < 5:
-        max_total = 5
-
-    pad_l, pad_b, pad_t = 28, 26, 22
-    chart_w = width - pad_l - 6
-    chart_h = height - pad_b - pad_t
-    n_grades = len(grade_module_data)
-    bar_w = max(12, int((chart_w / n_grades) * 0.6))
-    grade_gap = chart_w / n_grades
-
-    for tick in range(5):
-        gy = pad_t + chart_h - (tick / 4) * chart_h
-        draw.line([(pad_l, gy), (width - 6, gy)], fill="#DDE5EF", width=1)
-        val = int(max_total * tick / 4)
-        draw.text((pad_l - 22, gy - 5), str(val), fill="#8899AA")
-
-    draw.line(
-        [(pad_l, pad_t + chart_h), (width - 6, pad_t + chart_h)],
-        fill="#B0BEC5",
-        width=2,
-    )
-
-    for i, grade_data in enumerate(grade_module_data):
-        grade = grade_data["grade"]
-        modules = grade_data["modules"]
-        x = pad_l + i * grade_gap + (grade_gap - bar_w) / 2
-        current_y = pad_t + chart_h
-
-        for module in modules:
-            count = module["count"]
-            if count <= 0:
-                continue
-            color = module["color"]
-            h = (count / max_total) * chart_h
-            y = current_y - h
-
-            x1 = int(round(x))
-            y1 = int(round(y))
-            x2 = int(round(x + bar_w))
-            y2 = int(round(current_y))
-            draw.rectangle([x1, y1, x2, y2], fill=_hex_rgb(color), outline="#FFFFFF")
-            if h > 9:
-                text = str(count)
-                bbox = draw.textbbox((0, 0), text)
-                tw = bbox[2] - bbox[0]
-                th = bbox[3] - bbox[1]
-                draw.text((x + bar_w / 2 - tw / 2, y + h / 2 - th / 2), text, fill="#FFFFFF")
-            current_y = y
-
-        tw_grade = draw.textbbox((0, 0), grade)[2] - draw.textbbox((0, 0), grade)[0]
-        draw.text((x + bar_w / 2 - tw_grade / 2, height - 15), grade, fill="#5A6B7D")
-
-    # Legend with uniform spacing between every module item
-    cursor_x = int(pad_l)
-    legend_y = 4
-    modules_sorted = sorted(module_color_assignment.keys())
-
-    for module in modules_sorted:
-        color = module_color_assignment[module]
-        draw.rectangle([cursor_x, legend_y, cursor_x + 8, legend_y + 8], fill=_hex_rgb(color))
-        draw.text((cursor_x + 12, legend_y - 1), module, fill="#5A6B7D")
-        bbox = draw.textbbox((0, 0), module)
-        text_w = bbox[2] - bbox[0]
-        cursor_x += 12 + text_w + 26
-
-    return _png_data_uri(img)
-
-
 def icon_camera_outline(size: int = 30) -> str:
-    """Outline camera icon (white on transparent) for the Activity Showcase banner."""
     return (
         f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" '
         f'xmlns="http://www.w3.org/2000/svg" style="display:block;margin:0 auto;">'
@@ -936,7 +700,6 @@ def icon_camera_outline(size: int = 30) -> str:
 
 
 def icon_gallery_outline(size: int = 30) -> str:
-    """Outline stacked-photos icon (white on transparent) for the Activity Showcase banner."""
     return (
         f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" '
         f'xmlns="http://www.w3.org/2000/svg" style="display:block;margin:0 auto;">'
@@ -981,16 +744,14 @@ def build_all_charts(metrics: dict[str, Any], report_month: str = "") -> dict[st
             metrics.get("module_color_assignment", {}),
             width=780,
             height=240,
-            title=chart_title
+            title=chart_title,
         ),
-        "module_stacked_bar_png": stacked_bar_chart_png(
-            metrics.get("grade_module_data", []),
-            metrics.get("module_color_assignment", {}),
-            width=780,
+        "bar_chart_svg": bar_chart_svg(
+            metrics["bar_chart"],
+            width=495,
             height=240,
-            title=chart_title
+            max_value=metrics.get("bar_chart_max_value"),
         ),
-        "bar_chart_svg": bar_chart_svg(metrics["bar_chart"], width=495, height=240, max_value=metrics.get("bar_chart_max_value")),
         "line_chart_svg": line_chart_svg(metrics["monthly"], width=495, height=235),
         "header_curve_svg": (
             '<svg width="680" height="205" xmlns="http://www.w3.org/2000/svg" '
