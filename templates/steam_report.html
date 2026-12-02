@@ -28,15 +28,15 @@
   }
   td { vertical-align: top; }
 
-  /* ── Header navy block (title section only) ── */
+  /* ── Header softer slate-blue block (title section only) ── */
   .hdr-navy,
   .hdr-hex-cell {
-    background-color: #27416D;
+    background-color: #3B5E94;
     background-image: linear-gradient(
       180deg,
-      #2A4778 0%,
-      #27416D 50%,
-      #223B6A 100%
+      #4B72AD 0%,
+      #3F649C 55%,
+      #35568A 100%
     );
     position: relative;
     overflow: hidden;
@@ -60,9 +60,9 @@
     display: block;
   }
   .school-name  { font-size: 16px; font-weight: 600; }
-  .school-loc   { font-size: 10px; color: #b8d4f0; margin-top: 2px; display: flex; align-items: center; gap: 4px; }
+  .school-loc   { font-size: 10px; color: #dce9f9; margin-top: 2px; display: flex; align-items: center; gap: 4px; }
   .location-icon { width: 10px; height: 10px; display: inline-block; color: #ff9a56; }
-  .vertical-line { width: 1px; height: 40px; background: rgba(255, 255, 255, 0.3); margin-right: 12px; }
+  .vertical-line { width: 1px; height: 40px; background: rgba(255, 255, 255, 0.35); margin-right: 12px; }
   .year-icon { width: 10px; height: 10px; display: inline-block; margin-right: 4px; }
   .title-brand {
     font-family: 'Poppins', sans-serif;
@@ -94,7 +94,7 @@
     border-radius: 10px; margin: 14px 0 10px;
     white-space: nowrap;
   }
-  .tagline { font-size: 11px; color: #c5daf0; margin-top: 6px; }
+  .tagline { font-size: 11px; color: #dce9f9; margin-top: 6px; }
   .hdr-hex-cell {
     text-align: center;
     vertical-align: middle;
@@ -104,7 +104,7 @@
     margin: 0 auto;
     position: relative;
     z-index: 2;
-    filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.45));
+    filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.35));
   }
 
   /* ── Right panel (logo + KPIs) ── */
@@ -119,9 +119,9 @@
   .kpi-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   .kpi-table td { text-align: center; vertical-align: top; padding: 0 4px; }
   .kpi-group-title {
-    font-size: 14px; font-weight: 600; color: #0b2d52;
+    font-size: 14px; font-weight: 600; color: #2b4c7e;
     margin: 4px 4px 6px; padding-left: 7px;
-    border-left: 4px solid #0b2d52; text-transform: uppercase;
+    border-left: 4px solid #3B5E94; text-transform: uppercase;
   }
   .kpi-square {
     width: 100%; height: 108px;
@@ -150,15 +150,15 @@
     box-shadow: 0 2px 6px rgba(0,40,80,0.06);
   }
   .blk-title {
-    font-size: 14px; font-weight: 600; color: #0b2d52;
+    font-size: 14px; font-weight: 600; color: #2b4c7e;
     margin-bottom: 6px; padding-left: 7px;
-    border-left: 4px solid #0b2d52; text-transform: uppercase;
+    border-left: 4px solid #3B5E94; text-transform: uppercase;
   }
 
   /* ── Legend / donut ── */
   .legend { width: 100%; font-size: 12px; border-collapse: collapse; table-layout: fixed; }
   .legend td { padding: 1.2px 0; border: none; vertical-align: middle; line-height: 1.15; }
-  .leg-val { width: 30px; text-align: right; font-weight: 700; color: #0b2d52; }
+  .leg-val { width: 30px; text-align: right; font-weight: 700; color: #2b4c7e; }
   .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; }
 
   .block.block-hi {
@@ -181,10 +181,10 @@
 
   /* ── Grade table ── */
   .perf { width: 100%; font-size: 12px; border-collapse: collapse; }
-  .perf th { background: #0b2d52; color: #fff; padding: 5px 4px; text-align: left; font-weight: 600; }
+  .perf th { background: #3B5E94; color: #fff; padding: 5px 4px; text-align: left; font-weight: 600; }
   .perf td { padding: 4px; border-bottom: 1px solid #eef2f7; }
   .perf tr.alt td { background: #f8fafc; }
-  .perf tr.sum td { background: #0b2d52; color: #fff; font-weight: 700; }
+  .perf tr.sum td { background: #3B5E94; color: #fff; font-weight: 700; }
 
   /* ── Observations / Module Pie / Conclusion ── */
   .list-item td { padding-bottom: 10px; vertical-align: middle; border: none; }
@@ -207,7 +207,7 @@
 <td height="1088" style="vertical-align:top;padding:0;">
 
 <table class="page" cellspacing="0" cellpadding="0" width="1587">
-<!-- col 0: navy title 632px | col 1+2: right area 955px -->
+<!-- col 0: title 632px | col 1+2: right area 955px -->
 <colgroup>
   <col width="632">
   <col width="478">
@@ -215,11 +215,11 @@
 </colgroup>
 
 <!-- ══════════════════════════════════════
-     ROW 1 : Navy title  |  Monthly + Cumulative KPIs
+     ROW 1 : Title block  |  Monthly + Cumulative KPIs
      ══════════════════════════════════════ -->
 <tr>
-  <td class="hdr-navy" height="358" bgcolor="#27416D"
-      style="background-color:#27416D;background-image:linear-gradient(180deg,#2A4778 0%,#27416D 50%,#223B6A 100%);">
+  <td class="hdr-navy" height="358" bgcolor="#3B5E94"
+      style="background-color:#3B5E94;background-image:linear-gradient(180deg,#4B72AD 0%,#3F649C 55%,#35568A 100%);">
     <div class="hdr-navy-content">
       <table cellspacing="0" cellpadding="0"><tr>
         <td width="52" style="padding-right:8px;">
@@ -348,8 +348,7 @@
 </tr>
 
 <!-- ══════════════════════════════════════
-     ROW 4 : Sub Module Dist | Module Distribution (Pie) | Observations | Conclusion
-             4 equal columns = 1587px total
+     ROW 4 : Sub Module Dist | Module Distribution (Stacked Bar) | Conclusion
      ══════════════════════════════════════ -->
 <tr class="bg-body">
   <td colspan="4" style="padding:2px 2px 0 2px;" height="288">
@@ -400,17 +399,17 @@
 </tr>
 <!-- ══ Footer ══ -->
 <tr>
-  <td height="34" valign="middle" bgcolor="#0b2d52" style="background-color:#0b2d52;padding:0;">
+  <td height="34" valign="middle" bgcolor="#35568A" style="background-color:#35568A;padding:0;">
     <table width="1587" height="34" cellspacing="0" cellpadding="0"
-           bgcolor="#0b2d52" style="background-color:#0b2d52;border-collapse:collapse;">
+           bgcolor="#35568A" style="background-color:#35568A;border-collapse:collapse;">
       <tr>
-        <td width="1300" valign="middle" bgcolor="#0b2d52"
-            style="background-color:#0b2d52;color:#fff;font-size:11px;font-weight:600;padding:8px 0 8px 20px;">
+        <td width="1300" valign="middle" bgcolor="#35568A"
+            style="background-color:#35568A;color:#fff;font-size:11px;font-weight:600;padding:8px 0 8px 20px;">
           {{ icon_globe | safe }}
           <span style="color:#fff;">CognoSpace Delivery Dashboard {{ academic_year }}</span>
         </td>
-        <td width="287" valign="middle" align="right" bgcolor="#0b2d52"
-            style="background-color:#0b2d52;color:#fff;font-size:11px;font-weight:700;padding:8px 20px 8px 0;">
+        <td width="287" valign="middle" align="right" bgcolor="#35568A"
+            style="background-color:#35568A;color:#fff;font-size:11px;font-weight:700;padding:8px 20px 8px 0;">
           01
         </td>
       </tr>
