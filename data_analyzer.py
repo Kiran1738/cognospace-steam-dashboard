@@ -477,10 +477,12 @@ class SteamDataAnalyzer:
         return self._activities
 
     def grades_in_data(self) -> list[str]:
-        """Grades that appear in feedback or grade sheets."""
+        """Grades that appear in feedback (monthly or YTD) or non-empty grade sheets."""
         grades = set()
         if self._activities is not None:
             grades.update(self._activities["Class"].unique())
+        if self._ytd_activities is not None:
+            grades.update(self._ytd_activities["Class"].unique())
         for grade, lessons in self._grade_data.items():
             if lessons:
                 grades.add(grade)
@@ -490,16 +492,9 @@ class SteamDataAnalyzer:
         )
 
     def all_display_grades(self) -> list[str]:
-        """Grades from first to last that have any activity or curriculum data."""
+        """Return only the active grades present in the Feedback sheet or grade tabs."""
         active = self.grades_in_data()
-        if not active:
-            return ROMAN_GRADES[:1]
-        first_num = min(_grade_sort_key(g) for g in active)
-        last_num = max(_grade_sort_key(g) for g in active)
-        return [
-            g for g in ROMAN_GRADES
-            if first_num <= _grade_sort_key(g) <= last_num
-        ]
+        return active if active else ROMAN_GRADES[:1]
 
     def _get_module_color(self, module_name: str, fallback_idx: int = 0) -> str:
         """Resolve module color via keyword canonicalization with collision-free fallback."""
