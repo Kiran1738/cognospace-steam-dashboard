@@ -1027,17 +1027,37 @@ class SteamDataAnalyzer:
             obs.append("Continued tracking of section-wise delivery ensures transparent progress reporting.")
         return obs[:4]
 
-    def _build_conclusion(self, activities, grades, completion, sub_modules, 
-                         cumulative_activities, cumulative_sessions, cumulative_completion, cumulative_grades) -> str:
-        sub_module_list = ", ".join(list(sub_modules.keys())[:4])
+    def _build_conclusion(
+        self,
+        activities: int,
+        grades: int,
+        completion: int,
+        sub_modules: Counter[str],
+        cumulative_activities: int,
+        cumulative_sessions: int,
+        cumulative_completion: int,
+        cumulative_grades: int,
+    ) -> str:
+        report_month = self._report_end.strftime("%B") if self._report_end is not None else ""
+        report_year = self._report_end.strftime("%Y") if self._report_end is not None else ""
+
+        top_sub_modules = [name for name, _ in sub_modules.most_common(4) if name]
+        sub_module_list = ", ".join(top_sub_modules) if top_sub_modules else "core STEAM modules"
+
+        act_word = "activity" if activities == 1 else "activities"
+        grd_word = "grade" if grades == 1 else "grades"
+        cum_act_word = "activity" if cumulative_activities == 1 else "activities"
+        cum_ses_word = "session" if cumulative_sessions == 1 else "sessions"
+        cum_grd_word = "grade" if cumulative_grades == 1 else "grades"
+
         return (
-            f"<strong>Monthly Summary:</strong> This month, the STEAM program delivered "
-            f"{activities} hands-on activities across {grades} grades, with learners engaging "
-            f"through sub-modules including {sub_module_list}. Monthly completion stands at "
-            f"{completion}%. "
+            f"<strong>Monthly Summary:</strong> This month, the CognoSpace program delivered "
+            f"{activities} hands-on {act_word} across {grades} {grd_word}, with learners engaging "
+            f"through sub-modules including {sub_module_list}. Monthly completion rate for "
+            f"{report_month} - {report_year} is {completion}%. "
             f"<strong>Year-to-Date Summary:</strong> Since the start of the academic year, the "
-            f"program has delivered {cumulative_activities} activities across {cumulative_sessions} "
-            f"sessions and {cumulative_grades} grades, reflecting {cumulative_completion}% completion "
+            f"program has delivered {cumulative_activities} {cum_act_word} across {cumulative_sessions} "
+            f"{cum_ses_word} and {cumulative_grades} {cum_grd_word}, reflecting {cumulative_completion}% completion "
             f"against the full-year curriculum plan. "
             f"<strong>Together, we are building curious minds and innovative leaders of tomorrow.</strong>"
         )
