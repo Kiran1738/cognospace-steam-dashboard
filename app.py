@@ -1,6 +1,7 @@
 import base64
 import datetime
 import io
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -28,7 +29,7 @@ st.markdown(
     """
     <style>
     .main-header {
-        background: linear-gradient(135deg, #0b2d52 0%, #27416D 100%);
+        background: linear-gradient(135deg, #2b4c7e 0%, #3d649e 100%);
         padding: 1.4rem 1.8rem;
         border-radius: 12px;
         color: white;
@@ -36,9 +37,9 @@ st.markdown(
         border-bottom: 4px solid #f58220;
     }
     .main-header h1 { color: #ff9a56; margin: 0; font-size: 1.9rem; }
-    .main-header p { color: #dce8f8; margin: 0.3rem 0 0 0; font-size: 0.98rem; }
+    .main-header p { color: #eef4fc; margin: 0.3rem 0 0 0; font-size: 0.98rem; }
     .step-badge {
-        background-color: #0b2d52;
+        background-color: #2b4c7e;
         color: #ff9a56;
         padding: 4px 12px;
         border-radius: 20px;
@@ -49,7 +50,7 @@ st.markdown(
     }
     .info-card {
         background-color: #f8fafc;
-        border-left: 4px solid #0b2d52;
+        border-left: 4px solid #2b4c7e;
         padding: 1rem 1.2rem;
         border-radius: 8px;
         margin-bottom: 1rem;
@@ -63,7 +64,7 @@ st.markdown(
         font-size: 0.9rem;
     }
     .footer-box a {
-        color: #0b2d52;
+        color: #2b4c7e;
         font-weight: 600;
         text-decoration: none;
         margin: 0 12px;
@@ -73,6 +74,8 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+NUM_TO_ROMAN = {str(i + 1): r for i, r in enumerate(ROMAN_GRADES)}
 
 
 def render_html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
@@ -111,32 +114,87 @@ def render_html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
     return False
 
 
-def detect_grades_from_excel(excel_bytes: bytes) -> list[str]:
-    """Auto-detect active Roman numeral grades from grade tabs and the Feedback sheet."""
+def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str]]:
+    """
+    Validates sheet names and detects active Roman numeral grades.
+    Returns (detected_roman_grades, list_of_actionable_errors).
+    """
     detected: set[str] = set()
+    errors: list[str] = []
     xl = pd.ExcelFile(io.BytesIO(excel_bytes))
+    sheet_names = [str(s) for s in xl.sheet_names]
 
-    # 1. Check Roman numeral curriculum tabs that have actual lesson rows
-    for sheet in xl.sheet_names:
-        clean_sheet = str(sheet).strip().upper()
-        if clean_sheet in ROMAN_GRADES:
-            raw = pd.read_excel(xl, sheet_name=sheet, header=None)
-            if len(raw) > 2:
-                has_rows = raw.iloc[2:, 1:3].dropna(how="all").shape[0] > 0
-                if has_rows:
-                    detected.add(clean_sheet)
+    # 1. Check for exact 'Feedback' tab
+    if "Feedback" not in sheet_names:
+        close_matches = [s for s in sheet_names if s.strip().lower() == "feedback"]
+        if close_matches:
+            errors.append(
+                f"Tab **'{close_matches[0]}'** must be renamed to exact **`Feedback`** (capital 'F', no extra spaces)."
+            )
+        else:
+            errors.append(
+                "Missing required **`Feedback`** tab. Please ensure your session log sheet is named **`Feedback`**."
+            )
 
-    # 2. Also check the 'Class' column in the Feedback sheet
-    if "Feedback" in xl.sheet_names:
+    # 2. Check grade tabs for common teacher naming mistakes (e.g., '1', 'Grade 3', 'Class IV')
+    bad_grade_tabs: list[str] = []
+    for raw_name in sheet_names:
+        clean = raw_name.strip().upper()
+        if clean == "FEEDBACK":
+            continue
+
+        if clean in ROMAN_GRADES:
+            raw_df = pd.read_excel(xl, sheet_name=raw_name, header=None)
+            if len(raw_df) > 2 and raw_df.iloc[2:, 1:3].dropna(how="all").shape[0] > 0:
+                detected.add(clean)
+        else:
+            # Check if teacher named a tab '1'..'10' or 'Grade 1' / 'Grade III' / 'Class 4'
+            m_num = re.fullmatch(r"(?:GRADE|CLASS|STD)?\s*[-_:]?\s*(10|[1-9])", clean)
+            m_rom = re.fullmatch(r"(?:GRADE|CLASS|STD)\s*[-_:]?\s*(I|II|III|IV|V|VI|VII|VIII|IX|X)", clean)
+            if m_num:
+                suggested = NUM_TO_ROMAN[m_num.group(1)]
+                bad_grade_tabs.append(f"Rename tab **`{raw_name}`** → **`{suggested}`**")
+            elif m_rom:
+                suggested = m_rom.group(1)
+                bad_grade_tabs.append(f"Rename tab **`{raw_name}`** → **`{suggested}`**")
+
+    if bad_grade_tabs:
+        errors.append(
+            "Grade tabs must use **Roman numerals only (`I` to `X`)** without numbers or prefixes. "
+            "Please fix these tabs in your Excel file:\n  - " + "\n  - ".join(bad_grade_tabs)
+        )
+
+    # 3. Also inspect the 'Class' column inside the Feedback sheet
+    if "Feedback" in sheet_names:
         df_fb = pd.read_excel(xl, sheet_name="Feedback")
         df_fb.columns = [str(c).strip() for c in df_fb.columns]
         if "Class" in df_fb.columns:
+            bad_class_vals: set[str] = set()
             for val in df_fb["Class"].dropna().unique():
-                g = str(val).strip().upper().replace("GRADE", "").strip()
-                if g in ROMAN_GRADES:
-                    detected.add(g)
+                raw_val = str(val).strip()
+                up_val = raw_val.upper()
+                if up_val in ROMAN_GRADES:
+                    detected.add(up_val)
+                else:
+                    m_num = re.fullmatch(r"(?:GRADE|CLASS|STD)?\s*[-_:]?\s*(10|[1-9])", up_val)
+                    m_rom = re.fullmatch(r"(?:GRADE|CLASS|STD)\s*[-_:]?\s*(I|II|III|IV|V|VI|VII|VIII|IX|X)", up_val)
+                    if m_num:
+                        bad_class_vals.add(f"`{raw_val}` → `{NUM_TO_ROMAN[m_num.group(1)]}`")
+                    elif m_rom:
+                        bad_class_vals.add(f"`{raw_val}` → `{m_rom.group(1)}`")
+            if bad_class_vals:
+                errors.append(
+                    "In the **`Feedback`** sheet's **`Class`** column, use Roman numerals only (`I`–`X`). "
+                    "Please update: " + ", ".join(sorted(bad_class_vals))
+                )
 
-    return sorted(detected, key=lambda g: ROMAN_GRADES.index(g))
+    if not detected and not errors:
+        errors.append(
+            "No valid grade sheets (`I`–`X`) with lesson data were found in your workbook. "
+            "Please check the reference format sheet."
+        )
+
+    return sorted(detected, key=lambda g: ROMAN_GRADES.index(g)), errors
 
 
 def build_sample_excel_bytes() -> bytes:
@@ -276,7 +334,7 @@ with tab_generate:
     with r2_c3:
         date_to = st.date_input("Report End Date *", value=default_to, format="DD/MM/YYYY")
 
-    # ── Auto-save entered fields into the URL (no manual grade selection needed) ──
+    # ── Auto-save entered fields into the URL ──
     st.query_params.update({
         "school": school_name,
         "loc": school_location,
@@ -288,7 +346,7 @@ with tab_generate:
 
     st.divider()
     st.markdown('<div class="step-badge">STEP 2 OF 3</div>', unsafe_allow_html=True)
-    st.subheader("Upload School Feedback Sheet & Logo")
+    st.subheader("Upload School Feedback Sheet & School Logo (Both Required)")
 
     u1, u2 = st.columns(2)
     with u1:
@@ -310,26 +368,29 @@ with tab_generate:
     with u2:
         st.markdown(
             '<div style="font-size:14px; font-weight:400; margin-bottom:4px; line-height:1.6;">'
-            'Upload School Logo (Optional - PNG/JPG)'
+            'Upload School Logo * (PNG/JPG)'
             '</div>',
             unsafe_allow_html=True,
         )
         uploaded_school_logo = st.file_uploader(
-            "Upload School Logo (Optional - PNG/JPG)",
+            "Upload School Logo * (PNG/JPG)",
             type=["png", "jpg", "jpeg"],
             label_visibility="collapsed",
-            help="Displayed on the top-left corner of the dashboard.",
+            help="Required: Upload the official school logo to display on the dashboard header.",
         )
 
     detected_grades: list[str] = []
+    excel_validation_errors: list[str] = []
     if uploaded_excel is not None:
         try:
-            detected_grades = detect_grades_from_excel(uploaded_excel.getvalue())
-            if detected_grades:
+            detected_grades, excel_validation_errors = inspect_excel_workbook(uploaded_excel.getvalue())
+            if excel_validation_errors:
+                for err in excel_validation_errors:
+                    st.error(f"❌ **Workbook Formatting Error:** {err}")
+            elif detected_grades:
                 st.info(f"📋 **Auto-Detected Grades from Workbook:** {', '.join(detected_grades)}")
-            else:
-                st.warning("⚠️ No valid Roman numeral grades (I–X) found in the uploaded workbook.")
         except Exception as e:
+            excel_validation_errors.append(f"Could not read Excel file: {e}")
             st.error(f"❌ Could not read sheets from Excel file: {e}")
 
     with st.expander("📸 Optional: Upload Grade-Wise Activity Photos (Generates Page 2 Gallery)"):
@@ -337,7 +398,7 @@ with tab_generate:
         if not uploaded_excel:
             st.caption("Upload your Excel file above first to unlock grade-wise photo uploaders.")
         elif not detected_grades:
-            st.caption("No active grades detected in the Excel file.")
+            st.caption("Fix any workbook formatting issues above to unlock grade-wise photo uploaders.")
         else:
             st.caption("Upload up to 4 photos for each detected grade. If skipped, a clean 1-page executive report is generated.")
             photo_cols = st.columns(3)
@@ -354,14 +415,40 @@ with tab_generate:
     st.markdown('<div class="step-badge">STEP 3 OF 3</div>', unsafe_allow_html=True)
 
     if st.button("🚀 CognoSpace Monthly Report", type="primary", use_container_width=True):
-        if not school_name.strip() or not school_location.strip():
-            st.error("⚠️ Please enter both the **School Name** and **City / Location** in Step 1.")
-        elif not uploaded_excel:
-            st.error("⚠️ Please upload your **School Feedback Excel File (.xlsx)** in Step 2.")
-        elif not detected_grades:
-            st.error("⚠️ No active grades (I–X) were found in your uploaded Excel workbook.")
+        # ── Strict Pre-Generation Check for All Required Fields ──
+        missing_fields: list[str] = []
+        if not school_name or not school_name.strip():
+            missing_fields.append("**School Name**")
+        if not academic_year:
+            missing_fields.append("**Academic Year**")
+        if not school_location or not school_location.strip():
+            missing_fields.append("**City / Location**")
+        if not academic_year_start_month:
+            missing_fields.append("**Academic Year Start Month**")
+        if not date_from:
+            missing_fields.append("**Report Start Date**")
+        if not date_to:
+            missing_fields.append("**Report End Date**")
+        if uploaded_excel is None:
+            missing_fields.append("**School Feedback Excel File (.xlsx)**")
+        if uploaded_school_logo is None:
+            missing_fields.append("**School Logo (PNG/JPG)**")
+
+        if missing_fields:
+            st.error(
+                "⚠️ **Cannot Generate Report — Missing Required Details:**\n\n"
+                "Please provide the following required fields before generating:\n"
+                + "\n".join(f"- {item}" for item in missing_fields)
+            )
         elif date_from > date_to:
-            st.error("⚠️ **Report Start Date** cannot be later than **Report End Date**.")
+            st.error("⚠️ **Invalid Date Range:** **Report Start Date** cannot be later than **Report End Date**.")
+        elif excel_validation_errors:
+            st.error(
+                "⚠️ **Cannot Generate Report — Please Fix the Excel Formatting Errors Shown Above:**\n\n"
+                + "\n".join(f"- {err}" for err in excel_validation_errors)
+            )
+        elif not detected_grades:
+            st.error("⚠️ No active Roman numeral grades (`I`–`X`) were found in your uploaded Excel workbook.")
         else:
             with st.spinner("Validating Excel data, building charts, and rendering your PDF report..."):
                 try:
@@ -398,12 +485,10 @@ with tab_generate:
                         report_month = date_to.strftime("%B")
                         charts = build_all_charts(metrics, report_month)
 
-                        if uploaded_school_logo:
-                            b64 = base64.b64encode(uploaded_school_logo.getvalue()).decode()
-                            mime = uploaded_school_logo.type or "image/png"
-                            school_logo_uri = f"data:{mime};base64,{b64}"
-                        else:
-                            school_logo_uri = path_to_data_uri(ROOT / "logos" / "school_logo.png")
+                        # Encode the mandatory uploaded School Logo (never defaults to CGR logo)
+                        b64_logo = base64.b64encode(uploaded_school_logo.getvalue()).decode()
+                        mime_logo = uploaded_school_logo.type or "image/png"
+                        school_logo_uri = f"data:{mime_logo};base64,{b64_logo}"
 
                         act_tmp_dir = tmp_path / "activity_images"
                         act_tmp_dir.mkdir()
@@ -536,15 +621,15 @@ with tab_guide:
         """
         ### 1. Check Your Excel File (`school_feedback.xlsx`)
         Before uploading, make sure your workbook follows these four rules:
-- **Tab Names:** Your session log tab must be named **`Feedback`**, and each grade curriculum tab must use Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**).
+- **Tab Names:** Your session log tab must be named **`Feedback`**, and each grade curriculum tab must use **Roman numerals only** (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) — do not name tabs `1`, `2`, or `Grade 3`.
 - **Date Format:** Enter all dates as **`DD/MM/YYYY`** (for example: `05/10/2026`). Avoid missing slashes like `05/102026`.
 - **Conducted vs. No-Show:** In the `Class Conducted (1=YES, 0=NO)` column, enter **`1`** for completed classes and **`0`** for No-Shows. Leave unscheduled future rows blank.
 - **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
 
-        ### 2. Fill Details & Upload on the First Tab
-- Enter your **School Name**, **Location**, **Academic Year**, and **Report Date Range** (e.g., 1st to 31st of the month).
-- Upload your `.xlsx` file — active grades are automatically detected from your workbook.
-- Optionally upload your school logo and grade-wise classroom photos.
+        ### 2. Fill All Required Details & Upload on the First Tab
+- Enter your **School Name**, **Academic Year**, **City / Location**, **Academic Year Start Month**, and **Report Date Range**.
+- Upload both your **School Feedback Excel File (`.xlsx`)** and your **School Logo (`.png` / `.jpg`)**.
+- Optionally upload grade-wise classroom photos for Page 2.
 
         ### 3. Generate & Download
 - Click **CognoSpace Monthly Report**, verify the summary numbers shown on screen, and click **Download Official PDF Report**.
