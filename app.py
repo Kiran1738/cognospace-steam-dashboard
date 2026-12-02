@@ -12,7 +12,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pypdf import PdfWriter
 
 from chart_builder import build_all_charts, icon_camera_outline, icon_gallery_outline, icon_observation
-from data_analyzer import ROMAN_GRADES, SteamDataAnalyzer
+from data_analyzer import DONE_PATTERN, ROMAN_GRADES, SteamDataAnalyzer
 from generate_report import calculate_optimal_grid
 from image_utils import build_activity_gallery, path_to_data_uri
 
@@ -196,6 +196,54 @@ def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str]]:
     return sorted(detected, key=lambda g: ROMAN_GRADES.index(g)), errors
 
 
+def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, str]:
+    """
+    Infers the academic year start month from the earliest valid date in the Feedback sheet
+    (and Done dates in grade sheets as fallback). Defaults to 4 (April) if no dates exist yet.
+    Returns (start_month_int, human_readable_description).
+    """
+    candidate_dates: list[datetime.date] = []
+
+    if excel_bytes is not None:
+        try:
+            xl = pd.ExcelFile(io.BytesIO(excel_bytes))
+            if "Feedback" in xl.sheet_names:
+                df_fb = pd.read_excel(xl, sheet_name="Feedback")
+                df_fb.columns = [str(c).strip() for c in df_fb.columns]
+                if "Date" in df_fb.columns:
+                    parsed = pd.to_datetime(df_fb["Date"], dayfirst=True, errors="coerce").dropna()
+                    if not parsed.empty:
+                        candidate_dates.append(parsed.min().date())
+
+            # Fallback: scan Done-DD/MM/YYYY entries across grade tabs if Feedback has no dates yet
+            if not candidate_dates:
+                for sheet in xl.sheet_names:
+                    if str(sheet).strip().upper() in ROMAN_GRADES:
+                        raw_df = pd.read_excel(xl, sheet_name=sheet, header=None)
+                        for val in raw_df.iloc[2:, 3:].values.flatten():
+                            if pd.notna(val):
+                                match = DONE_PATTERN.search(str(val))
+                                if match:
+                                    try:
+                                        dt = datetime.datetime.strptime(match.group(1), "%d/%m/%Y").date()
+                                        candidate_dates.append(dt)
+                                    except ValueError:
+                                        continue
+        except Exception:
+            pass
+
+    if candidate_dates:
+        earliest_dt = min(candidate_dates)
+        start_m = earliest_dt.month
+        month_name = earliest_dt.strftime("%B")
+        return (
+            start_m,
+            f"{month_name} ({start_m}) — auto-detected from earliest workbook date ({earliest_dt.strftime('%d/%m/%Y')})",
+        )
+
+    return 4, "April (4) — default"
+
+
 def validate_academic_year_match(
     academic_year: str,
     start_month: int,
@@ -205,7 +253,7 @@ def validate_academic_year_match(
 ) -> list[str]:
     """
     Verifies that Report Start/End dates and uploaded Excel dates match
-    the selected Academic Year (e.g. '2025-26' with start_month=4 -> 01/04/2025 to 31/03/2026).
+    the selected Academic Year (e.g. '2025-26' with auto-detected start_month).
     """
     errors: list[str] = []
     try:
@@ -342,10 +390,6 @@ with tab_generate:
     default_school = qp.get("school", "")
     default_loc = qp.get("loc", "")
     default_ay = qp.get("ay", "2026-27")
-    try:
-        default_start_m = int(qp.get("start_m", 4))
-    except ValueError:
-        default_start_m = 4
 
     try:
         default_from = datetime.date.fromisoformat(qp.get("from", "2026-10-01"))
@@ -357,13 +401,8 @@ with tab_generate:
     except ValueError:
         default_to = datetime.date(2026, 10, 31)
 
-    # Expanded dropdown lists
+    # Expanded Academic Year dropdown list
     ay_options = [f"{y}-{str(y + 1)[-2:]}" for y in range(2023, 2033)]  # 2023-24 to 2032-33
-    month_options = [
-        "January (1)", "February (2)", "March (3)", "April (4)",
-        "May (5)", "June (6)", "July (7)", "August (8)",
-        "September (9)", "October (10)", "November (11)", "December (12)",
-    ]
 
     # ── ROW 1: School Name | Academic Year | City / Location ──
     r1_c1, r1_c2, r1_c3 = st.columns(3)
@@ -390,25 +429,16 @@ with tab_generate:
             help="Enter the city or town where the school campus is located.",
         )
 
-    # ── ROW 2: Academic Year Start Month | Report Start Date | Report End Date ──
-    r2_c1, r2_c2, r2_c3 = st.columns(3)
+    # ── ROW 2: Report Start Date | Report End Date ──
+    r2_c1, r2_c2 = st.columns(2)
     with r2_c1:
-        start_m_idx = default_start_m - 1 if 1 <= default_start_m <= 12 else 3  # Defaults to April (4)
-        start_month_label = st.selectbox(
-            "Academic Year Start Month *",
-            month_options,
-            index=start_m_idx,
-            help="Enter your school academic year starting month.",
-        )
-        academic_year_start_month = int(start_month_label.split("(")[1].replace(")", ""))
-    with r2_c2:
         date_from = st.date_input(
             "Report Start Date *",
             value=default_from,
             format="DD/MM/YYYY",
             help="Select the first day of the reporting month (e.g., 01/10/2026). Must be in the same month as Report End Date.",
         )
-    with r2_c3:
+    with r2_c2:
         date_to = st.date_input(
             "Report End Date *",
             value=default_to,
@@ -421,7 +451,6 @@ with tab_generate:
         "school": school_name,
         "loc": school_location,
         "ay": academic_year,
-        "start_m": str(academic_year_start_month),
         "from": date_from.isoformat(),
         "to": date_to.isoformat(),
     })
@@ -461,6 +490,10 @@ with tab_generate:
             help="Required: Upload the official school logo to display on the dashboard header.",
         )
 
+    # ── Auto-detect Academic Year Start Month from uploaded Excel ──
+    excel_bytes_val = uploaded_excel.getvalue() if uploaded_excel is not None else None
+    academic_year_start_month, start_month_desc = detect_academic_year_start_month(excel_bytes_val)
+
     # ── Live Date & Academic Year Validation ──
     is_multi_month = (date_from.year != date_to.year) or (date_from.month != date_to.month)
     if date_from > date_to:
@@ -480,7 +513,7 @@ with tab_generate:
         start_month=academic_year_start_month,
         date_from=date_from,
         date_to=date_to,
-        excel_bytes=uploaded_excel.getvalue() if uploaded_excel is not None else None,
+        excel_bytes=excel_bytes_val,
     )
 
     for ay_err in ay_validation_errors:
@@ -488,12 +521,15 @@ with tab_generate:
 
     if uploaded_excel is not None:
         try:
-            detected_grades, excel_validation_errors = inspect_excel_workbook(uploaded_excel.getvalue())
+            detected_grades, excel_validation_errors = inspect_excel_workbook(excel_bytes_val)
             if excel_validation_errors:
                 for err in excel_validation_errors:
                     st.error(f"❌ **Workbook Formatting Error:** {err}")
             elif detected_grades and not ay_validation_errors and not is_multi_month and date_from <= date_to:
-                st.info(f"📋 **Auto-Detected Grades from Workbook:** {', '.join(detected_grades)}")
+                st.info(
+                    f"📋 **Auto-Detected Grades:** {', '.join(detected_grades)} &nbsp;|&nbsp; "
+                    f"📅 **Academic Year Start:** {start_month_desc}"
+                )
         except Exception as e:
             excel_validation_errors.append(f"Could not read Excel file: {e}")
             st.error(f"❌ Could not read sheets from Excel file: {e}")
@@ -528,8 +564,6 @@ with tab_generate:
             missing_fields.append("**Academic Year**")
         if not school_location or not school_location.strip():
             missing_fields.append("**City / Location**")
-        if not academic_year_start_month:
-            missing_fields.append("**Academic Year Start Month**")
         if not date_from:
             missing_fields.append("**Report Start Date**")
         if not date_to:
@@ -571,7 +605,7 @@ with tab_generate:
                     with tempfile.TemporaryDirectory() as tmp_dir:
                         tmp_path = Path(tmp_dir)
                         excel_tmp = tmp_path / "school_feedback.xlsx"
-                        excel_tmp.write_bytes(uploaded_excel.getvalue())
+                        excel_tmp.write_bytes(excel_bytes_val)
 
                         config = {
                             "school_name": school_name.strip(),
@@ -743,8 +777,8 @@ with tab_guide:
 - **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
 
         ### 2. Fill All Required Details & Upload on the First Tab
-- Enter your **School Name**, **Academic Year**, **City / Location**, **Academic Year Start Month**, and **Report Date Range** (both dates within the same month).
-- Upload both your **School Feedback Excel File (`.xlsx`)** and your **School Logo (`.png` / `.jpg`)**.
+- Enter your **School Name**, **Academic Year**, **City / Location**, and **Report Date Range** (both dates within the same month).
+- Upload both your **School Feedback Excel File (`.xlsx`)** and your **School Logo (`.png` / `.jpg`)** — active grades and academic year start month are detected automatically.
 - Optionally upload grade-wise classroom photos for Page 2.
 
         ### 3. Generate & Download
