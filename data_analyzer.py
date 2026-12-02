@@ -114,14 +114,12 @@ def _normalize_sub_module(sub_module: Any) -> str:
     if pd.isna(sub_module):
         return ""
     value = str(sub_module)
-    # Normalize non-standard spaces and repeated whitespace
     value = value.replace("\u00A0", " ")
     value = re.sub(r"\s+", " ", value).strip()
     if not value:
         return ""
 
     low = value.lower()
-    # Keyword normalization for common sub-module typos/spacing variations
     if "augument" in low or ("augment" in low and "real" in low):
         return "Augmented Reality"
     if "virtual" in low and "real" in low:
@@ -154,7 +152,6 @@ def _canonicalize_module_name(value: Any, known: dict[str, str] | None = None) -
 
     target = cleaned.lower()
 
-    # Keyword rules covering all spacing, '&'/'and', and typo variations
     if "robot" in target or "engineer" in target or "engg" in target:
         return "Robotics & Engineering"
     if "life" in target and "skill" in target:
@@ -206,7 +203,6 @@ def _darken_color(hex_color: str) -> str:
     r = int(hex_color[0:2], 16)
     g = int(hex_color[2:4], 16)
     b = int(hex_color[4:6], 16)
-    # Darken by 30%
     r = max(0, int(r * 0.7))
     g = max(0, int(g * 0.7))
     b = max(0, int(b * 0.7))
@@ -231,7 +227,6 @@ def _percentages(
 
     sorted_items = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
 
-    # If total categories exceed max_items (8), keep Top 7 and sum the rest into "Others"
     if len(sorted_items) > max_items:
         top_items = sorted_items[:max_items - 1]
         other_count = sum(count for _, count in sorted_items[max_items - 1:])
@@ -248,7 +243,6 @@ def _percentages(
             pct = max(0, 100 - used)
         used += pct
 
-        # Muted neutral gray for "Others" so it doesn't distract from core modules
         color = "#B0BEC5" if name == "Others" else colors[idx % len(colors)]
 
         result.append({
@@ -299,6 +293,8 @@ class SteamDataAnalyzer:
         self._ytd_activities: pd.DataFrame | None = None
         self._grade_data: dict[str, list[dict[str, Any]]] = {}
         self.has_feedback_module_col: bool = False
+        self.invalid_date_count: int = 0
+        self.invalid_date_details: list[str] = []
 
     def _parse_config_date(self, value: str, label: str) -> pd.Timestamp | None:
         if not value:
@@ -397,7 +393,12 @@ class SteamDataAnalyzer:
                 return pd.NaT
 
         df["Date"] = raw_dates.map(coerce_date)
-        self.invalid_date_count = int(raw_dates.notna().sum() - df["Date"].notna().sum())
+        bad_mask = raw_dates.notna() & df["Date"].isna()
+        self.invalid_date_count = int(bad_mask.sum())
+        self.invalid_date_details = [
+            f"Row {int(idx) + 2} (`{str(raw_dates.loc[idx]).strip()}`)"
+            for idx in df.index[bad_mask]
+        ]
 
         # Feedback sheet may use the new "Sub Module" header or the older "Sub Domain" header.
         sub_module_col = _find_column(df, "Sub Module", "Sub Domain")
@@ -525,9 +526,7 @@ class SteamDataAnalyzer:
         sub_module_segments = _percentages(dict(sub_module_counts), total_activities)
         donut_style = _conic_gradient(sub_module_segments)
 
-        # Module distribution — prefer the activity-level "Module" column from the 
-        # Feedback sheet (accurate, matches deduped conducted activities); fall back
-        # to the curriculum-sheet "Module" column (older workbooks) if it's absent.
+        # Module distribution
         feedback_module_counts: Counter[str] = Counter()
         if self.has_feedback_module_col:
             feedback_module_counts = Counter(
@@ -535,7 +534,6 @@ class SteamDataAnalyzer:
                 for v in activities_df["Module"].tolist() if v
             )
         
-        # Calculate module data per grade for stacked bar chart
         grade_module_data = []
         all_modules: set[str] = set()
         if self.has_feedback_module_col:
@@ -544,7 +542,6 @@ class SteamDataAnalyzer:
                 for v in activities_df["Module"].tolist() if v
             )
         
-        # Assign consistent, collision-free colors to all modules
         module_color_assignment: dict[str, str] = {}
         fallback_index = 0
         for module in sorted(all_modules):
@@ -557,7 +554,6 @@ class SteamDataAnalyzer:
                 ]
                 fallback_index += 1
 
-        # For each grade, get module counts
         for grade in display_grades:
             grade_acts = activities_df[activities_df["Class"] == grade]
             module_counts_for_grade: Counter[str] = Counter()
@@ -584,13 +580,11 @@ class SteamDataAnalyzer:
                 ],
             })
 
-        # Grade-wise from feedback
         feedback_by_grade = activities_df.groupby("Class").size().to_dict()
         sessions_by_grade = conducted_df.groupby("Class").size().to_dict()
         feedback_by_grade_all_up_to = ytd_activities_df.groupby("Class").size().to_dict()
         sessions_by_grade_all_up_to = ytd_conducted_df.groupby("Class").size().to_dict()
 
-        # Grade-wise from curriculum sheets
         grade_rows = []
         total_planned_all = 0
         total_completed_all = 0
@@ -606,7 +600,6 @@ class SteamDataAnalyzer:
             completed = 0
 
             for lesson in lessons:
-                # Count each lesson once per grade, not once per section.
                 planned += 1
                 lesson_done = False
                 for status in lesson["sections"].values():
@@ -637,7 +630,7 @@ class SteamDataAnalyzer:
                     continue
                 max_count = max(month_counts.values())
                 tied_months = [k for k, v in month_counts.items() if v == max_count]
-                majority_month = max(tied_months)  # tie-break: most recent month among ties
+                majority_month = max(tied_months)
                 if majority_month == report_month_key:
                     completed_this_month += 1
 
@@ -682,7 +675,6 @@ class SteamDataAnalyzer:
             total_cumulative_planned_all += cumulative_planned_act
             total_cumulative_completed_all += cumulative_completed_act
 
-        # Only count grades with at least one activity/session
         active_grade_rows = [r for r in grade_rows if r["total"] > 0 or r["completed"] > 0]
         total_grades = len(active_grade_rows) if active_grade_rows else len(grade_rows)
 
@@ -698,7 +690,6 @@ class SteamDataAnalyzer:
         cumulative_range_rows = active_cumulative_grade_rows if active_cumulative_grade_rows else grade_rows
         cumulative_grades_range = _format_grade_range(cumulative_range_rows)
 
-        # Monthly from deduplicated feedback activity dates
         for _, row in activities_df.iterrows():
             if pd.notna(row["Date"]):
                 monthly_activities[row["Date"].strftime("%b")] += 1
@@ -706,14 +697,12 @@ class SteamDataAnalyzer:
             if pd.notna(row["Date"]):
                 monthly_sessions[row["Date"].strftime("%b")] += 1
                 
-        # YTD monthly sessions are keyed by (year, month), so calendar years can never mix.
         monthly_sessions_ytd = Counter()
         for _, row in ytd_conducted_df.iterrows():
             if pd.notna(row["Date"]):
                 key = (row["Date"].year, row["Date"].month)
                 monthly_sessions_ytd[key] += 1
 
-        # Overall completion
         if total_planned_all > 0:
             completion_rate = min(100, round((total_completed_all / total_planned_all) * 100))
         elif total_sessions > 0:
@@ -739,22 +728,19 @@ class SteamDataAnalyzer:
 
         display_rows = grade_rows
 
-        # Bar chart (all grades)
         all_values = []
         for r in display_rows:
             all_values.append(r["total"])
             all_values.append(r["cumulative_total"])
             all_values.append(r["year_planned"])
         max_bar = max(all_values) if all_values else 1
-        # Round up max_bar to nearest multiple of 5 for better grid alignment
         if max_bar > 0:
             max_bar = ((max_bar + 4) // 5) * 5
             if max_bar < 10:
-                max_bar = 10  # Minimum scale
+                max_bar = 10
 
         bar_chart = []
         for idx, row in enumerate(display_rows):
-            # First bar: monthly activities count
             bar_chart.append({
                 "grade": row["grade"],
                 "value": row["total"],
@@ -762,7 +748,6 @@ class SteamDataAnalyzer:
                 "height_px": max(6, round((row["total"] / max_bar) * 120)),
                 "color": BAR_COLORS[idx % len(BAR_COLORS)],
             })
-            # Second bar: cumulative till date total activities count
             bar_chart.append({
                 "grade": row["grade"],
                 "value": row["cumulative_total"],
@@ -770,7 +755,6 @@ class SteamDataAnalyzer:
                 "height_px": max(6, round((row["cumulative_total"] / max_bar) * 120)),
                 "color": _darken_color(BAR_COLORS[idx % len(BAR_COLORS)]),
             })
-            # Third bar: full-year planned lesson target
             bar_chart.append({
                 "grade": row["grade"],
                 "value": row["year_planned"],
@@ -778,7 +762,7 @@ class SteamDataAnalyzer:
                 "height_px": max(6, round((row["year_planned"] / max_bar) * 120)),
                 "color": "#B0BEC5",
             })
-        # Monthly line chart: academic-year sequence is generated from the school's start month.
+
         academic_month_labels = self.academic_month_labels
         act_series = [monthly_activities.get(m, 0) for m in academic_month_labels]
         sess_series = [
@@ -792,7 +776,6 @@ class SteamDataAnalyzer:
             running_total += int(monthly_sessions_ytd.get((year, month), 0))
             cumulative_sess.append(running_total)
 
-        # The report ends at the configured report month, not at the last observed data point.
         report_key = (self._report_end.year, self._report_end.month)
         last_month_idx = next(
             (i for i, (year, month, _label) in enumerate(self._academic_months) if (year, month) == report_key),
@@ -805,13 +788,11 @@ class SteamDataAnalyzer:
             target_series = [max(act_series) + 2] * 12
 
         max_line = max(max(act_series), max(sess_series), max(cumulative_sess), max(target_series), 1)
-        # Round up max_line to nearest multiple of 10 for better grid alignment
-        # But ensure it's at least the max cumulative value
         if max_line > 0:
             max_line = max(max_line, max(cumulative_sess))
             max_line = ((max_line + 9) // 10) * 10
             if max_line < 20:
-                max_line = 20  # Minimum scale
+                max_line = 20
 
         def line_points(values: list[int]) -> str:
             n = len(values) - 1
@@ -824,7 +805,6 @@ class SteamDataAnalyzer:
                 pts.append(f"{x:.1f},{y:.1f}")
             return " ".join(pts)
 
-        # Module distribution (curriculum tier: Conceptual / Technology / Robotics & Engineering / Life Skills)
         module_counts = (
             feedback_module_counts
             if self.has_feedback_module_col
@@ -839,7 +819,6 @@ class SteamDataAnalyzer:
             colors=MODULE_COLORS
         )
 
-        # Apply fixed colors by keyword-canonicalized module name
         module_keys_list = list(module_counts.keys())
         for segment in module_segments:
             module_name = segment["name"]
@@ -903,6 +882,7 @@ class SteamDataAnalyzer:
                 "academic_year_start_month": self.academic_year_start_month,
                 "academic_month_labels": academic_month_labels,
                 "invalid_date_count": getattr(self, "invalid_date_count", 0),
+                "invalid_date_details": getattr(self, "invalid_date_details", []),
             },
             "monthly": {
                 "labels": academic_month_labels,
@@ -940,7 +920,6 @@ class SteamDataAnalyzer:
             top_sub_str = "STEAM"
             top_pct = 0
         
-        # Find all grades with max activities
         max_activity_count = max((r["total"] for r in grade_rows), default=0)
         top_grades = [r["grade"] for r in grade_rows if r["total"] == max_activity_count]
         if len(top_grades) > 1:
@@ -966,7 +945,6 @@ class SteamDataAnalyzer:
                 f"{top[0]} remains the dominant learning sub-module with {top[1]} conducted activities."
             )
         
-        # Find all low and high grades
         if grade_rows:
             activity_counts = [r["total"] for r in grade_rows]
             max_count = max(activity_counts)
@@ -984,13 +962,11 @@ class SteamDataAnalyzer:
             else:
                 low_grade_str = f"Grade {low_grades[0]}"
                 
-            # Check if there's a meaningful difference to report
             if set(high_grades) != set(low_grades):
                 obs.append(
                     f"Activity distribution varies by grade: {high_grade_str} ({max_count}) vs {low_grade_str} ({min_count})."
                 )
         
-        # Use config dates or min/max from data
         date_from_str = None
         date_to_str = None
         if self.date_from:
