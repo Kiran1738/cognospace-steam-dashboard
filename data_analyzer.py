@@ -610,7 +610,8 @@ class SteamDataAnalyzer:
                 planned += 1
                 lesson_done = False
                 for status in lesson["sections"].values():
-                    if DONE_PATTERN.search(status):
+                    done_date = _parse_done_date(status)
+                    if done_date and pd.Timestamp(done_date) <= self._report_end:
                         lesson_done = True
                         break
 
