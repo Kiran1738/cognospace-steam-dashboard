@@ -50,10 +50,14 @@ st.markdown(
     }
     .info-card {
         background-color: #f8fafc;
+        color: #1a2b3c !important;
         border-left: 4px solid #2b4c7e;
         padding: 1rem 1.2rem;
         border-radius: 8px;
         margin-bottom: 1rem;
+    }
+    .info-card strong {
+        color: #0b2d52 !important;
     }
     .footer-box {
         text-align: center;
