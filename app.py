@@ -793,27 +793,66 @@ with tab_guide:
     )
 
 # ══════════════════════════════════════════════════════════════
-# TAB 3: ABOUT COGNOSPACE & THIS REPORT
+# TAB 3: ABOUT COGNOSPACE
 # ══════════════════════════════════════════════════════════════
 with tab_about:
     st.subheader("About CognoSpace Experiential Learning")
     st.markdown(
         """
-        **CognoSpace Experiential Learning** empowers K–12 schools with hands-on **STEAM** 
-        (Science, Technology, Engineering, Arts, and Mathematics), Robotics, Artificial Intelligence, 
-        and Life Skills programs—helping students move beyond textbooks to build real-world prototypes.
+        <div class="info-card">
+        <strong>A BITS-Pilani Alumni Initiative</strong> transforming K–12 classrooms across India through 
+        <strong>360° Experiential &amp; Skill-Based Learning</strong> aligned with the 
+        <strong>National Education Policy (NEP) 2020</strong>.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-        ---
+    # Key Impact Metrics Strip
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Partner Schools", "200+")
+    m2.metric("Students Impacted", "140K+")
+    m3.metric("Hands-On Activities", "650+")
+    m4.metric("States Across India", "10+")
 
-        ### Understanding Your Monthly Dashboard
-- **Monthly & Cumulative (YTD) KPIs:** Summarizes active grades covered, unique curriculum topics delivered, total classroom sessions, monthly no-shows, and overall syllabus completion percentage.
-- **Activities Conducted Per Grade:** Compares each grade's monthly progress against cumulative Year-to-Date delivery and full-year planned targets.
-- **Session Conduction Trend:** Tracks monthly session counts alongside cumulative academic-year growth.
-- **Sub-Module & Module Distribution:** Visualizes curriculum balance across *Conceptual*, *Robotics & Engineering*, *Technology*, and *Life Skills*.
-- **Activity Showcase (Page 2):** Automatically formats uploaded grade-wise classroom photos into an executive gallery.
+    st.markdown(
+        """
+        **CognoSpace Experiential Learning** bridges the gap between textbook theory and real-world 
+        application by setting up and operating state-of-the-art **Composite Skill &amp; STEM Labs** 
+        for Grades III–IX across CBSE, ICSE, Cambridge, and State Board schools.
+
+        ### Core Pillars of the CognoSpace Ecosystem
+- **Composite Skill &amp; STEM Labs:** Turnkey, collaborative makerspaces equipped with 500+ tools, 700+ STEM kits, tablets, and AR/VR learning capabilities.
+- **R&amp;D-Driven Curriculum (650+ Activities):** Multidisciplinary modules spanning **Conceptual Science &amp; Math**, **Robotics &amp; Engineering** (Mechatronics, IoT, Drones, Hydraulics, 3D Printing), **Artificial Intelligence &amp; Coding**, and **Life Skills &amp; Kaushal Bodh**.
+- **Structured 5-Step Lab Pedagogy:** Every session blends *Visual Learning*, *Hands-On Prototyping*, *Guided Reflection*, *Activity Assessment*, and *At-Home Reinforcement*.
+- **End-to-End Delivery &amp; Educator Support:** Dedicated trained educators, full lab maintenance, monthly academic reviews, PTM showcases, and 24×7 virtual support.
         """
     )
 
+    # Display real CognoSpace photos stored in assets/about/ (or official website gallery)
+    about_img_dir = ROOT / "assets" / "about"
+    local_about_imgs = (
+        sorted(about_img_dir.glob("*.png"))
+        + sorted(about_img_dir.glob("*.jpg"))
+        + sorted(about_img_dir.glob("*.jpeg"))
+        + sorted(about_img_dir.glob("*.webp"))
+        if about_img_dir.exists()
+        else []
+    )
+
+    st.markdown("### CognoSpace Labs &amp; Classrooms in Action")
+    if local_about_imgs:
+        img_cols = st.columns(min(3, len(local_about_imgs)))
+        for idx, img_path in enumerate(local_about_imgs[:6]):
+            with img_cols[idx % len(img_cols)]:
+                caption_text = img_path.stem.replace("_", " ").replace("-", " ").title()
+                st.image(str(img_path), caption=caption_text, use_container_width=True)
+    else:
+        st.info(
+            "💡 **Tip:** Save 3–4 official photos from [cognospace.in](https://cognospace.in/) into "
+            "`assets/about/` in your project folder (for example: `composite_stem_lab.jpg`, "
+            "`robotics_workshop.jpg`, `ar_vr_learning.jpg`) to showcase them directly in this gallery."
+        )
 # ── Official CognoSpace Footer ──
 st.markdown(
     """
