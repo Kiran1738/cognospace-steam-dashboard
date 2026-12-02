@@ -355,17 +355,16 @@ def build_sample_excel_bytes() -> bytes:
 
 
 # ── Top Official Header ──
-logo_col, title_col = st.columns([1, 5])
+logo_col, title_col = st.columns([1.3, 4.7], vertical_alignment="center")
 with logo_col:
     company_logo_file = ROOT / "logos" / "company_logo.png"
     if company_logo_file.exists():
-        st.image(str(company_logo_file), width=155)
+        st.image(str(company_logo_file), width=230)
 with title_col:
     st.markdown(
         """
-        <div class="main-header">
-            <h1>CognoSpace Experiential Learning</h1>
-            <p>Official Monthly STEAM Delivery Dashboard Generator — Simple, Instant & Zero-Setup</p>
+        <div class="main-header" style="display:flex; align-items:center; min-height:92px;">
+            <h1 style="margin:0;">Monthly STEAM Delivery Dashboard Generator</h1>
         </div>
         """,
         unsafe_allow_html=True,
