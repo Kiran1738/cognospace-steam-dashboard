@@ -111,6 +111,34 @@ def render_html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
     return False
 
 
+def detect_grades_from_excel(excel_bytes: bytes) -> list[str]:
+    """Auto-detect active Roman numeral grades from grade tabs and the Feedback sheet."""
+    detected: set[str] = set()
+    xl = pd.ExcelFile(io.BytesIO(excel_bytes))
+
+    # 1. Check Roman numeral curriculum tabs that have actual lesson rows
+    for sheet in xl.sheet_names:
+        clean_sheet = str(sheet).strip().upper()
+        if clean_sheet in ROMAN_GRADES:
+            raw = pd.read_excel(xl, sheet_name=sheet, header=None)
+            if len(raw) > 2:
+                has_rows = raw.iloc[2:, 1:3].dropna(how="all").shape[0] > 0
+                if has_rows:
+                    detected.add(clean_sheet)
+
+    # 2. Also check the 'Class' column in the Feedback sheet
+    if "Feedback" in xl.sheet_names:
+        df_fb = pd.read_excel(xl, sheet_name="Feedback")
+        df_fb.columns = [str(c).strip() for c in df_fb.columns]
+        if "Class" in df_fb.columns:
+            for val in df_fb["Class"].dropna().unique():
+                g = str(val).strip().upper().replace("GRADE", "").strip()
+                if g in ROMAN_GRADES:
+                    detected.add(g)
+
+    return sorted(detected, key=lambda g: ROMAN_GRADES.index(g))
+
+
 def build_sample_excel_bytes() -> bytes:
     """Generates a clean sample Excel template for teachers to download."""
     buf = io.BytesIO()
@@ -191,8 +219,10 @@ with tab_generate:
     default_school = qp.get("school", "")
     default_loc = qp.get("loc", "")
     default_ay = qp.get("ay", "2026-27")
-    default_start_m = int(qp.get("start_m", 4))
-    default_grades = [g for g in qp.get("grades", "III,IV,V,VI,VII,VIII").split(",") if g in ROMAN_GRADES]
+    try:
+        default_start_m = int(qp.get("start_m", 4))
+    except ValueError:
+        default_start_m = 4
 
     try:
         default_from = datetime.date.fromisoformat(qp.get("from", "2026-10-01"))
@@ -246,14 +276,7 @@ with tab_generate:
     with r2_c3:
         date_to = st.date_input("Report End Date *", value=default_to, format="DD/MM/YYYY")
 
-    selected_grades = st.multiselect(
-        "Select Active Grades Taught at This School *",
-        options=ROMAN_GRADES,
-        default=default_grades or ["III", "IV", "V", "VI", "VII", "VIII"],
-        help="Select all Roman numeral grade tabs present in your Excel file.",
-    )
-
-    # ── Auto-save all entered fields into the URL ──
+    # ── Auto-save entered fields into the URL (no manual grade selection needed) ──
     st.query_params.update({
         "school": school_name,
         "loc": school_location,
@@ -261,7 +284,6 @@ with tab_generate:
         "start_m": str(academic_year_start_month),
         "from": date_from.isoformat(),
         "to": date_to.isoformat(),
-        "grades": ",".join(selected_grades),
     })
 
     st.divider()
@@ -298,12 +320,28 @@ with tab_generate:
             label_visibility="collapsed",
             help="Displayed on the top-left corner of the dashboard.",
         )
-    with st.expander("📸: Upload Grade-Wise Activity Photos"):
-        st.caption("Upload upto 4 photos for each grade. If skipped, a clean 1-page executive report is only generated.")
+
+    detected_grades: list[str] = []
+    if uploaded_excel is not None:
+        try:
+            detected_grades = detect_grades_from_excel(uploaded_excel.getvalue())
+            if detected_grades:
+                st.info(f"📋 **Auto-Detected Grades from Workbook:** {', '.join(detected_grades)}")
+            else:
+                st.warning("⚠️ No valid Roman numeral grades (I–X) found in the uploaded workbook.")
+        except Exception as e:
+            st.error(f"❌ Could not read sheets from Excel file: {e}")
+
+    with st.expander("📸 Optional: Upload Grade-Wise Activity Photos (Generates Page 2 Gallery)"):
         grade_photo_uploads = {}
-        if selected_grades:
+        if not uploaded_excel:
+            st.caption("Upload your Excel file above first to unlock grade-wise photo uploaders.")
+        elif not detected_grades:
+            st.caption("No active grades detected in the Excel file.")
+        else:
+            st.caption("Upload up to 4 photos for each detected grade. If skipped, a clean 1-page executive report is generated.")
             photo_cols = st.columns(3)
-            for idx, g in enumerate(selected_grades):
+            for idx, g in enumerate(detected_grades):
                 with photo_cols[idx % 3]:
                     grade_photo_uploads[g] = st.file_uploader(
                         f"Grade {g} Photos",
@@ -320,8 +358,8 @@ with tab_generate:
             st.error("⚠️ Please enter both the **School Name** and **City / Location** in Step 1.")
         elif not uploaded_excel:
             st.error("⚠️ Please upload your **School Feedback Excel File (.xlsx)** in Step 2.")
-        elif not selected_grades:
-            st.error("⚠️ Please select at least one **Active Grade** in Step 1.")
+        elif not detected_grades:
+            st.error("⚠️ No active grades (I–X) were found in your uploaded Excel workbook.")
         elif date_from > date_to:
             st.error("⚠️ **Report Start Date** cannot be later than **Report End Date**.")
         else:
@@ -340,7 +378,7 @@ with tab_generate:
                             "report_subtitle": "Experiential Learning Progress Across All Grades",
                             "excel_file": str(excel_tmp),
                             "feedback_sheet": "Feedback",
-                            "grade_sheets": selected_grades,
+                            "grade_sheets": detected_grades,
                             "date_from": date_from.strftime("%d/%m/%Y"),
                             "date_to": date_to.strftime("%d/%m/%Y"),
                             "academic_year_start_month": academic_year_start_month,
@@ -473,14 +511,14 @@ with tab_generate:
                                 use_container_width=True,
                             )
                 except KeyError as ke:
-                    st.error(f"❌ **Missing Column in Excel:** {ke}. Please check the Teacher Guide tab for required column names.")
+                    st.error(f"❌ **Missing Column in Excel:** {ke}. Please check the Educator Guide tab for required column names.")
                 except ValueError as ve:
                     st.error(f"❌ **Configuration Error:** {ve}")
                 except Exception as exc:
                     st.error(f"❌ **Unexpected Error:** {exc}")
 
 # ══════════════════════════════════════════════════════════════
-# TAB 2: TEACHER GUIDE & SAMPLE TEMPLATE
+# TAB 2: EDUCATOR GUIDE & SAMPLE TEMPLATE
 # ══════════════════════════════════════════════════════════════
 with tab_guide:
     st.subheader("How to Generate Your Monthly STEAM Report (No Coding Needed)")
@@ -498,18 +536,18 @@ with tab_guide:
         """
         ### 1. Check Your Excel File (`school_feedback.xlsx`)
         Before uploading, make sure your workbook follows these four rules:
-        * **Tab Names:** Your session log tab must be named **`Feedback`**, and each grade curriculum tab must use Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**).
-        * **Date Format:** Enter all dates as **`DD/MM/YYYY`** (for example: `05/10/2026`). Avoid missing slashes like `05/102026`.
-        * **Conducted vs. No-Show:** In the `Class Conducted (1=YES, 0=NO)` column, enter **`1`** for completed classes and **`0`** for No-Shows. Leave unscheduled future rows blank.
-        * **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
+- **Tab Names:** Your session log tab must be named **`Feedback`**, and each grade curriculum tab must use Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**).
+- **Date Format:** Enter all dates as **`DD/MM/YYYY`** (for example: `05/10/2026`). Avoid missing slashes like `05/102026`.
+- **Conducted vs. No-Show:** In the `Class Conducted (1=YES, 0=NO)` column, enter **`1`** for completed classes and **`0`** for No-Shows. Leave unscheduled future rows blank.
+- **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
 
         ### 2. Fill Details & Upload on the First Tab
-        * Enter your **School Name**, **Location**, **Academic Year**, and **Report Date Range** (e.g., 1st to 31st of the month).
-        * Select the active grades taught at your school.
-        * Upload your `.xlsx` file (and optionally your school logo and classroom photos).
+- Enter your **School Name**, **Location**, **Academic Year**, and **Report Date Range** (e.g., 1st to 31st of the month).
+- Upload your `.xlsx` file — active grades are automatically detected from your workbook.
+- Optionally upload your school logo and grade-wise classroom photos.
 
         ### 3. Generate & Download
-        * Click **Generate Official Dashboard PDF**, verify the summary numbers shown on screen, and click **Download Official PDF Report**.
+- Click **CognoSpace Monthly Report**, verify the summary numbers shown on screen, and click **Download Official PDF Report**.
         """
     )
 
@@ -534,11 +572,11 @@ with tab_about:
         ---
 
         ### Understanding Your Monthly Dashboard
-        * **Monthly & Cumulative (YTD) KPIs:** Summarizes active grades covered, unique curriculum topics delivered, total classroom sessions, monthly no-shows, and overall syllabus completion percentage.
-        * **Activities Conducted Per Grade:** Compares each grade's monthly progress against cumulative Year-to-Date delivery and full-year planned targets.
-        * **Session Conduction Trend:** Tracks monthly session counts alongside cumulative academic-year growth.
-        * **Sub-Module & Module Distribution:** Visualizes curriculum balance across *Conceptual*, *Robotics & Engineering*, *Technology*, and *Life Skills*.
-        * **Activity Showcase (Page 2):** Automatically formats uploaded grade-wise classroom photos into an executive gallery.
+- **Monthly & Cumulative (YTD) KPIs:** Summarizes active grades covered, unique curriculum topics delivered, total classroom sessions, monthly no-shows, and overall syllabus completion percentage.
+- **Activities Conducted Per Grade:** Compares each grade's monthly progress against cumulative Year-to-Date delivery and full-year planned targets.
+- **Session Conduction Trend:** Tracks monthly session counts alongside cumulative academic-year growth.
+- **Sub-Module & Module Distribution:** Visualizes curriculum balance across *Conceptual*, *Robotics & Engineering*, *Technology*, and *Life Skills*.
+- **Activity Showcase (Page 2):** Automatically formats uploaded grade-wise classroom photos into an executive gallery.
         """
     )
 
