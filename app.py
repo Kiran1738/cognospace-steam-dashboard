@@ -120,33 +120,58 @@ def render_html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
     return False
 
 
-def render_scaled_html_preview(raw_html: str, preview_height: int = 760) -> None:
+def render_scaled_html_preview(raw_html: str, preview_height: int = 820) -> None:
     """
-    Renders the exact A3 landscape report HTML (1587x1122) scaled responsively
-    to fit the browser viewport so the user can inspect the entire report before downloading.
+    Renders the exact A3 landscape report HTML (1587x1122) scaled cleanly to fit
+    the Streamlit container width with zero right-side clipping.
     """
+    preview_override = """
+    <style>
+      html, body {
+        width: 1587px !important;
+        height: 1122px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+      }
+      table.report-canvas, table.page {
+        width: 1587px !important;
+        max-width: 1587px !important;
+        height: 1122px !important;
+      }
+    </style>
+    """
+    if "</head>" in raw_html:
+        doc_for_preview = raw_html.replace("</head>", f"{preview_override}</head>", 1)
+    else:
+        doc_for_preview = preview_override + raw_html
+
     scaled_wrapper = f"""
     <!DOCTYPE html>
     <html>
     <head>
     <meta charset="UTF-8">
     <style>
+      * {{ box-sizing: border-box; }}
       html, body {{
         margin: 0;
-        padding: 12px;
+        padding: 10px;
         background: #1e293b;
-        display: flex;
-        justify-content: center;
-        overflow-x: hidden;
+        width: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+      }}
+      #preview-outer {{
+        margin: 0 auto;
+        overflow: hidden;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        border-radius: 6px;
+        background: #ffffff;
       }}
       #preview-stage {{
         width: 1587px;
         height: 1122px;
-        transform-origin: top center;
-        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-        border-radius: 6px;
-        overflow: hidden;
-        background: #ffffff;
+        transform-origin: top left;
       }}
       #preview-frame {{
         width: 1587px;
@@ -157,20 +182,28 @@ def render_scaled_html_preview(raw_html: str, preview_height: int = 760) -> None
     </style>
     </head>
     <body>
-      <div id="preview-stage">
-        <iframe id="preview-frame" scrolling="no"></iframe>
+      <div id="preview-outer">
+        <div id="preview-stage">
+          <iframe id="preview-frame" scrolling="no"></iframe>
+        </div>
       </div>
       <script>
-        const rawDoc = {raw_html!r};
+        const rawDoc = {doc_for_preview!r};
         const iframe = document.getElementById("preview-frame");
         iframe.srcdoc = rawDoc;
 
         function fitPreview() {{
+          const outer = document.getElementById("preview-outer");
           const stage = document.getElementById("preview-stage");
-          const availW = Math.max(320, window.innerWidth - 32);
+          const availW = Math.max(320, document.documentElement.clientWidth - 24);
           const scale = Math.min(1, availW / 1587);
+          const scaledW = Math.floor(1587 * scale);
+          const scaledH = Math.floor(1122 * scale);
+
+          outer.style.width = scaledW + "px";
+          outer.style.height = scaledH + "px";
           stage.style.transform = "scale(" + scale + ")";
-          document.body.style.height = Math.ceil(1122 * scale + 24) + "px";
+          document.body.style.height = (scaledH + 20) + "px";
         }}
         window.addEventListener("resize", fitPreview);
         fitPreview();
