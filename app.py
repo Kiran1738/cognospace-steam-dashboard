@@ -148,7 +148,6 @@ def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str]]:
             if len(raw_df) > 2 and raw_df.iloc[2:, 1:3].dropna(how="all").shape[0] > 0:
                 detected.add(clean)
         else:
-            # Check if teacher named a tab '1'..'10' or 'Grade 1' / 'Grade III' / 'Class 4'
             m_num = re.fullmatch(r"(?:GRADE|CLASS|STD)?\s*[-_:]?\s*(10|[1-9])", clean)
             m_rom = re.fullmatch(r"(?:GRADE|CLASS|STD)\s*[-_:]?\s*(I|II|III|IV|V|VI|VII|VIII|IX|X)", clean)
             if m_num:
@@ -195,6 +194,72 @@ def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str]]:
         )
 
     return sorted(detected, key=lambda g: ROMAN_GRADES.index(g)), errors
+
+
+def validate_academic_year_match(
+    academic_year: str,
+    start_month: int,
+    date_from: datetime.date,
+    date_to: datetime.date,
+    excel_bytes: bytes | None = None,
+) -> list[str]:
+    """
+    Verifies that Report Start/End dates and uploaded Excel dates match
+    the selected Academic Year (e.g. '2025-26' with start_month=4 -> 01/04/2025 to 31/03/2026).
+    """
+    errors: list[str] = []
+    try:
+        start_year = int(academic_year.split("-")[0])
+    except (ValueError, IndexError):
+        return errors
+
+    ay_start = datetime.date(start_year, start_month, 1)
+    end_year = start_year + 1 if start_month > 1 else start_year
+    end_month = start_month - 1 if start_month > 1 else 12
+    if end_month == 12:
+        ay_end = datetime.date(end_year, 12, 31)
+    else:
+        ay_end = datetime.date(end_year, end_month + 1, 1) - datetime.timedelta(days=1)
+
+    # 1. Check Report Start & End Date pickers against selected Academic Year
+    if not (ay_start <= date_from <= ay_end and ay_start <= date_to <= ay_end):
+        errors.append(
+            f"**Report Date Mismatch:** You selected Academic Year **{academic_year}** "
+            f"({ay_start.strftime('%d/%m/%Y')} to {ay_end.strftime('%d/%m/%Y')}), "
+            f"but your Report Dates are **{date_from.strftime('%d/%m/%Y')}** to **{date_to.strftime('%d/%m/%Y')}**."
+        )
+
+    # 2. Check dates inside the uploaded Feedback sheet against selected Academic Year
+    if excel_bytes is not None:
+        try:
+            xl = pd.ExcelFile(io.BytesIO(excel_bytes))
+            if "Feedback" in xl.sheet_names:
+                df_fb = pd.read_excel(xl, sheet_name="Feedback")
+                df_fb.columns = [str(c).strip() for c in df_fb.columns]
+                if "Date" in df_fb.columns:
+                    parsed_dates = pd.to_datetime(df_fb["Date"], dayfirst=True, errors="coerce").dropna()
+                    if not parsed_dates.empty:
+                        in_ay = parsed_dates[
+                            (parsed_dates.dt.date >= ay_start) & (parsed_dates.dt.date <= ay_end)
+                        ]
+                        if in_ay.empty:
+                            min_d = parsed_dates.min().strftime("%d/%m/%Y")
+                            max_d = parsed_dates.max().strftime("%d/%m/%Y")
+                            sample_dt = parsed_dates.min().date()
+                            inferred_start_yr = (
+                                sample_dt.year if sample_dt.month >= start_month else sample_dt.year - 1
+                            )
+                            inferred_ay = f"{inferred_start_yr}-{str(inferred_start_yr + 1)[-2:]}"
+                            errors.append(
+                                f"**Excel Academic Year Mismatch:** You selected Academic Year **{academic_year}**, "
+                                f"but the uploaded `Feedback` sheet only contains dates from **{min_d}** to **{max_d}** "
+                                f"(which belongs to Academic Year **{inferred_ay}**). Please select **{inferred_ay}** "
+                                f"or upload the **{academic_year}** Excel sheet."
+                            )
+        except Exception:
+            pass
+
+    return errors
 
 
 def build_sample_excel_bytes() -> bytes:
@@ -381,13 +446,24 @@ with tab_generate:
 
     detected_grades: list[str] = []
     excel_validation_errors: list[str] = []
+    ay_validation_errors: list[str] = validate_academic_year_match(
+        academic_year=academic_year,
+        start_month=academic_year_start_month,
+        date_from=date_from,
+        date_to=date_to,
+        excel_bytes=uploaded_excel.getvalue() if uploaded_excel is not None else None,
+    )
+
+    for ay_err in ay_validation_errors:
+        st.error(f"⚠️ {ay_err}")
+
     if uploaded_excel is not None:
         try:
             detected_grades, excel_validation_errors = inspect_excel_workbook(uploaded_excel.getvalue())
             if excel_validation_errors:
                 for err in excel_validation_errors:
                     st.error(f"❌ **Workbook Formatting Error:** {err}")
-            elif detected_grades:
+            elif detected_grades and not ay_validation_errors:
                 st.info(f"📋 **Auto-Detected Grades from Workbook:** {', '.join(detected_grades)}")
         except Exception as e:
             excel_validation_errors.append(f"Could not read Excel file: {e}")
@@ -442,6 +518,11 @@ with tab_generate:
             )
         elif date_from > date_to:
             st.error("⚠️ **Invalid Date Range:** **Report Start Date** cannot be later than **Report End Date**.")
+        elif ay_validation_errors:
+            st.error(
+                "⚠️ **Cannot Generate Report — Academic Year Mismatch:**\n\n"
+                + "\n".join(f"- {err}" for err in ay_validation_errors)
+            )
         elif excel_validation_errors:
             st.error(
                 "⚠️ **Cannot Generate Report — Please Fix the Excel Formatting Errors Shown Above:**\n\n"
