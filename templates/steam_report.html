@@ -252,7 +252,7 @@
           {% if company_logo %}<img src="{{ company_logo }}" alt="{{ company_name }}">{% else %}CognoSpace{% endif %}
         </a>
       </div>
-      <div class="title-sub">Delivery Dashboard - <span class="month-name">{{ report_month }}</span></div>
+      <div class="title-sub">Delivery Dashboard - <span class="month-name">{{ report_month }} {{ reporting.report_end[:4] }}</span></div>
       <div class="pill-year">ACADEMIC YEAR {{ academic_year }}</div><br>
     </div>
   </td>
