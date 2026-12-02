@@ -9,6 +9,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from openpyxl.worksheet.datavalidation import DataValidation
 from pypdf import PdfWriter
 
 from chart_builder import build_all_charts, icon_camera_outline, icon_gallery_outline, icon_observation
@@ -219,7 +220,6 @@ def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, st
                     if not parsed.empty:
                         candidate_dates.append(parsed.min().date())
 
-            # Fallback: scan Done-DD/MM/YYYY entries across grade tabs if Feedback has no dates yet
             if not candidate_dates:
                 for sheet in xl.sheet_names:
                     if str(sheet).strip().upper() in ROMAN_GRADES:
@@ -315,12 +315,12 @@ def validate_academic_year_match(
 
 
 def build_sample_excel_bytes() -> bytes:
-    """Generates a clean sample Excel template for teachers to download."""
+    """Generates a clean sample Excel template with strict DD/MM/YYYY date validation."""
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         fb_sample = pd.DataFrame([
             {
-                "Date": "15/10/2026",
+                "Date": datetime.date(2026, 10, 15),
                 "Class": "III",
                 "Section": "A",
                 "Time": "10:00 - 10:45",
@@ -333,7 +333,7 @@ def build_sample_excel_bytes() -> bytes:
                 "Negative Feedback and Comments": "",
             },
             {
-                "Date": "16/10/2026",
+                "Date": datetime.date(2026, 10, 16),
                 "Class": "IV",
                 "Section": "B",
                 "Time": "11:00 - 11:45",
@@ -347,6 +347,26 @@ def build_sample_excel_bytes() -> bytes:
             },
         ])
         fb_sample.to_excel(writer, sheet_name="Feedback", index=False)
+
+        # Enforce DD/MM/YYYY formatting and Excel Date Data Validation on A2:A1000
+        ws_fb = writer.sheets["Feedback"]
+        for row_idx in range(2, 1001):
+            ws_fb[f"A{row_idx}"].number_format = "DD/MM/YYYY"
+
+        dv_date = DataValidation(
+            type="date",
+            operator="between",
+            formula1=datetime.date(2024, 1, 1),
+            formula2=datetime.date(2035, 12, 31),
+            allow_blank=True,
+        )
+        dv_date.errorStyle = "stop"
+        dv_date.errorTitle = "Invalid Date Format"
+        dv_date.error = "Please enter a valid date in DD/MM/YYYY format (for example: 15/10/2026)."
+        dv_date.promptTitle = "Session Date (DD/MM/YYYY)"
+        dv_date.prompt = "Enter the session date as DD/MM/YYYY (e.g., 15/10/2026)."
+        ws_fb.add_data_validation(dv_date)
+        dv_date.add("A2:A1000")
 
         for g in ["III", "IV"]:
             grade_df = pd.DataFrame([
@@ -628,11 +648,14 @@ with tab_generate:
                         analyzer.load()
                         metrics = analyzer.compute_metrics()
 
-                        invalid_dates = metrics.get("reporting", {}).get("invalid_date_count", 0)
+                        reporting_info = metrics.get("reporting", {})
+                        invalid_dates = reporting_info.get("invalid_date_count", 0)
+                        invalid_details = reporting_info.get("invalid_date_details", [])
                         if invalid_dates > 0:
+                            detail_str = f" — specifically {', '.join(invalid_details)}" if invalid_details else ""
                             st.warning(
                                 f"⚠️ **Data Check:** {invalid_dates} date cell(s) in your `Feedback` sheet could not "
-                                "be parsed (e.g., missing `/` like `01/072026`). Those rows were excluded until fixed."
+                                f"be parsed{detail_str}. Those rows were excluded until fixed."
                             )
 
                         report_month = date_to.strftime("%B")
@@ -812,7 +835,6 @@ with tab_about:
         unsafe_allow_html=True,
     )
 
-    # Key Impact Metrics Strip
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Partner Schools", "200+")
     m2.metric("Students Impacted", "140K+")
@@ -833,7 +855,6 @@ with tab_about:
         """
     )
 
-    # Display real CognoSpace photos stored in assets/about/ (or official website gallery)
     about_img_dir = ROOT / "assets" / "about"
     local_about_imgs = (
         sorted(about_img_dir.glob("*.png"))
@@ -857,6 +878,7 @@ with tab_about:
             "`assets/about/` in your project folder (for example: `composite_stem_lab.jpg`, "
             "`robotics_workshop.jpg`, `ar_vr_learning.jpg`) to showcase them directly in this gallery."
         )
+
 # ── Official CognoSpace Footer ──
 st.markdown(
     """
