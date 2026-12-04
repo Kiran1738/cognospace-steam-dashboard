@@ -20,6 +20,7 @@ from data_analyzer import (
     SteamDataAnalyzer,
     find_feedback_sheet_name,
     normalize_grade_label,
+    parse_flexible_date,
 )
 from generate_report import calculate_optimal_grid
 from image_utils import build_activity_gallery, path_to_data_uri
@@ -371,7 +372,7 @@ def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, st
                 df_fb = pd.read_excel(xl, sheet_name=resolved_fb)
                 df_fb.columns = [str(c).strip() for c in df_fb.columns]
                 if "Date" in df_fb.columns:
-                    parsed = pd.to_datetime(df_fb["Date"], dayfirst=True, errors="coerce").dropna()
+                    parsed = df_fb["Date"].map(parse_flexible_date).dropna()
                     if not parsed.empty:
                         candidate_dates.append(parsed.min().date())
 
@@ -385,11 +386,9 @@ def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, st
                             if pd.notna(val):
                                 match = DONE_PATTERN.search(str(val))
                                 if match:
-                                    try:
-                                        dt = datetime.datetime.strptime(match.group(1), "%d/%m/%Y").date()
-                                        candidate_dates.append(dt)
-                                    except ValueError:
-                                        continue
+                                    ts = parse_flexible_date(match.group(1))
+                                    if pd.notna(ts):
+                                        candidate_dates.append(ts.date())
         except Exception:
             pass
 
@@ -447,7 +446,7 @@ def validate_academic_year_match(
                 df_fb = pd.read_excel(xl, sheet_name=resolved_fb)
                 df_fb.columns = [str(c).strip() for c in df_fb.columns]
                 if "Date" in df_fb.columns:
-                    parsed_dates = pd.to_datetime(df_fb["Date"], dayfirst=True, errors="coerce").dropna()
+                    parsed_dates = df_fb["Date"].map(parse_flexible_date).dropna()
                     if not parsed_dates.empty:
                         in_ay = parsed_dates[
                             (parsed_dates.dt.date >= ay_start) & (parsed_dates.dt.date <= ay_end)
@@ -951,6 +950,13 @@ with tab_generate:
     if "generated_report" in st.session_state:
         rep = st.session_state["generated_report"]
         reporting_info = rep.get("reporting", {})
+        auto_healed = reporting_info.get("auto_healed_dates", [])
+        if auto_healed:
+            st.info(
+                f"✨ **Auto-Repaired Date Format(s):** {len(auto_healed)} date typo(s) in your `Feedback` sheet "
+                f"were automatically corrected ({', '.join(auto_healed[:6])}{'...' if len(auto_healed) > 6 else ''})."
+            )
+
         invalid_dates = reporting_info.get("invalid_date_count", 0)
         invalid_details = reporting_info.get("invalid_date_details", [])
         if invalid_dates > 0:
@@ -1018,7 +1024,7 @@ with tab_guide:
         ### 1. Check Your Excel File (`school_feedback.xlsx`)
         Before uploading, keep these four simple guidelines in mind:
 - **Tab Names:** Standard naming uses **`Feedback`** for your session log tab and Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) for grade curriculum tabs — and if someone writes `Grade 3`, `Class IV`, `3`, or `Session Log`, the portal recognizes and maps it automatically.
-- **Date Format:** Enter all dates as **`DD/MM/YYYY`** (for example: `05/10/2026`). Avoid missing slashes like `05/102026`.
+- **Date Format:** Standard format is **`DD/MM/YYYY`** (for example: `05/10/2026`) — and common typos like missing slashes (`05/102026`), dots (`05.10.2026`), or text months (`5 Oct 2026`) are repaired automatically.
 - **Conducted vs. No-Show:** In the `Class Conducted (1=YES, 0=NO)` column, enter **`1`** for completed classes and **`0`** for No-Shows. Leave unscheduled future rows blank.
 - **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
 
