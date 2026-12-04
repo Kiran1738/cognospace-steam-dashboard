@@ -31,15 +31,74 @@ st.markdown(
     """
     <style>
     .main-header {
-        background: linear-gradient(135deg, #2b4c7e 0%, #3d649e 100%);
-        padding: 1.4rem 1.8rem;
-        border-radius: 12px;
-        color: white;
-        margin-bottom: 1.2rem;
+        background: linear-gradient(135deg, #1f3c68 0%, #2b4c7e 52%, #385e96 100%);
+        padding: 1.25rem 2rem;
+        border-radius: 14px;
+        color: #ffffff;
+        margin-bottom: 1.4rem;
         border-bottom: 4px solid #f58220;
+        box-shadow: 0 8px 24px rgba(20, 40, 75, 0.18);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1.75rem;
+        flex-wrap: wrap;
     }
-    .main-header h1 { color: #ff9a56; margin: 0; font-size: 1.9rem; }
-    .main-header p { color: #eef4fc; margin: 0.3rem 0 0 0; font-size: 0.98rem; }
+    .header-left {
+        display: flex;
+        align-items: center;
+        gap: 1.6rem;
+    }
+    .header-logo-link {
+        display: flex;
+        align-items: center;
+        text-decoration: none;
+        padding: 4px 2px;
+        transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    .header-logo-link:hover {
+        transform: scale(1.03);
+        opacity: 0.95;
+    }
+    .header-logo-link img {
+        width: 225px;
+        height: auto;
+        display: block;
+        filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.28));
+    }
+    .header-divider {
+        width: 2px;
+        height: 54px;
+        background: linear-gradient(
+            180deg,
+            rgba(255, 255, 255, 0.05) 0%,
+            rgba(255, 255, 255, 0.42) 50%,
+            rgba(255, 255, 255, 0.05) 100%
+        );
+        border-radius: 2px;
+        flex-shrink: 0;
+    }
+    .header-title-wrap {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+    }
+    .header-eyebrow {
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 1.6px;
+        text-transform: uppercase;
+        color: #cfe0f5;
+        margin-bottom: 3px;
+    }
+    .main-header h1 {
+        color: #ff9a56;
+        margin: 0;
+        font-size: 1.85rem;
+        font-weight: 700;
+        line-height: 1.15;
+        letter-spacing: -0.3px;
+    }
     .step-badge {
         background-color: #2b4c7e;
         color: #ff9a56;
@@ -473,41 +532,33 @@ def build_sample_excel_bytes() -> bytes:
     return buf.getvalue()
 
 
-# ── Top Official Header ──
-logo_col, title_col = st.columns([1.3, 4.7], vertical_alignment="center")
-with logo_col:
-    company_logo_file = ROOT / "logos" / "company_logo.png"
-    if company_logo_file.exists():
-        logo_uri = path_to_data_uri(company_logo_file)
-        st.markdown(
-            f"""
-            <div style="
-                background: linear-gradient(135deg, #2b4c7e 0%, #3d649e 100%);
-                padding: 12px 16px;
-                border-radius: 12px;
-                border-bottom: 4px solid #f58220;
-                min-height: 92px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                margin-bottom: 1.2rem;
-            ">
-                <a href="https://cognospace.in" target="_blank" title="Visit CognoSpace Official Website">
-                    <img src="{logo_uri}" alt="CognoSpace Experiential Learning" style="width:215px; height:auto; display:block;" />
-                </a>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-with title_col:
-    st.markdown(
-        """
-        <div class="main-header" style="display:flex; align-items:center; min-height:92px;">
-            <h1 style="margin:0;">Monthly STEAM Delivery Dashboard Generator</h1>
-        </div>
-        """,
-        unsafe_allow_html=True,
+# ── Top Official Header (Unified Single-Banner Design) ──
+company_logo_file = ROOT / "logos" / "company_logo.png"
+logo_html = ""
+if company_logo_file.exists():
+    logo_uri = path_to_data_uri(company_logo_file)
+    logo_html = (
+        f'<a href="https://cognospace.in" target="_blank" class="header-logo-link" '
+        f'title="Visit CognoSpace Official Website">'
+        f'<img src="{logo_uri}" alt="CognoSpace Experiential Learning" />'
+        f'</a>'
+        f'<div class="header-divider"></div>'
     )
+
+st.markdown(
+    f"""
+    <div class="main-header">
+        <div class="header-left">
+            {logo_html}
+            <div class="header-title-wrap">
+                <span class="header-eyebrow">Official School Analytics Portal</span>
+                <h1>Monthly STEAM Delivery Dashboard Generator</h1>
+            </div>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 # ── Main Navigation Tabs ──
 tab_generate, tab_guide, tab_about = st.tabs([
