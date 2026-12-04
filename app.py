@@ -20,6 +20,7 @@ from data_analyzer import (
     SteamDataAnalyzer,
     find_feedback_sheet_name,
     normalize_grade_label,
+    parse_date_range,
     parse_flexible_date,
 )
 from generate_report import calculate_optimal_grid
@@ -356,6 +357,20 @@ def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str], li
     return sorted(detected, key=lambda g: ROMAN_GRADES.index(g)), errors, auto_fixes
 
 
+def _extract_all_dates_from_series(date_series: pd.Series) -> pd.Series:
+    """Extracts single dates as well as start dates from 'From - To' holiday ranges."""
+    dates: list[pd.Timestamp] = []
+    for val in date_series.dropna():
+        rng = parse_date_range(val)
+        if rng is not None:
+            dates.append(rng[0])
+        else:
+            ts = parse_flexible_date(val)
+            if pd.notna(ts):
+                dates.append(ts)
+    return pd.Series(dates)
+
+
 def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, str]:
     """
     Infers the academic year start month from the earliest valid date in the Feedback sheet
@@ -372,7 +387,7 @@ def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, st
                 df_fb = pd.read_excel(xl, sheet_name=resolved_fb)
                 df_fb.columns = [str(c).strip() for c in df_fb.columns]
                 if "Date" in df_fb.columns:
-                    parsed = df_fb["Date"].map(parse_flexible_date).dropna()
+                    parsed = _extract_all_dates_from_series(df_fb["Date"])
                     if not parsed.empty:
                         candidate_dates.append(parsed.min().date())
 
@@ -446,7 +461,7 @@ def validate_academic_year_match(
                 df_fb = pd.read_excel(xl, sheet_name=resolved_fb)
                 df_fb.columns = [str(c).strip() for c in df_fb.columns]
                 if "Date" in df_fb.columns:
-                    parsed_dates = df_fb["Date"].map(parse_flexible_date).dropna()
+                    parsed_dates = _extract_all_dates_from_series(df_fb["Date"])
                     if not parsed_dates.empty:
                         in_ay = parsed_dates[
                             (parsed_dates.dt.date >= ay_start) & (parsed_dates.dt.date <= ay_end)
@@ -935,6 +950,7 @@ with tab_generate:
                                 "monthly_kpis": metrics["monthly_kpis"],
                                 "cumulative_kpis": metrics["cumulative_kpis"],
                                 "reporting": metrics.get("reporting", {}),
+                                "portal_insights": metrics.get("portal_insights", {}),
                             }
                 except KeyError as ke:
                     st.session_state.pop("generated_report", None)
@@ -981,6 +997,70 @@ with tab_generate:
         k4.metric("Monthly No-Shows", mk["total_no_shows"])
         k5.metric("YTD Completion", f"{ck['completion_rate']}%")
 
+        # ── Web-Portal-Only Intelligence Panel (Not included in PDF) ──
+        insights = rep.get("portal_insights", {})
+        if insights:
+            no_show_recs = insights.get("no_show_records", [])
+            holiday_blks = insights.get("holiday_blocks", [])
+            pos_list = insights.get("positive_highlights", [])
+            neg_list = insights.get("negative_concerns", [])
+            inferred_notes = insights.get("inferred_status_notes", [])
+            reason_counts = insights.get("no_show_reason_counts", {})
+
+            with st.expander(
+                f"🧠 Portal Audit (Internal View Only — Not Printed in PDF): "
+                f"{len(no_show_recs)} No-Show(s) · {len(holiday_blks)} Holiday/Exam Block(s) · "
+                f"{len(pos_list)} Positive · {len(neg_list)} Concern(s)",
+                expanded=bool(neg_list or holiday_blks or inferred_notes),
+            ):
+                if inferred_notes:
+                    st.info(
+                        "**Auto-Classified Blank Status Rows:** "
+                        + " | ".join(inferred_notes[:8])
+                        + (" ..." if len(inferred_notes) > 8 else "")
+                    )
+
+                ins_tab1, ins_tab2, ins_tab3 = st.tabs([
+                    f"🚫 No-Show Breakdown ({len(no_show_recs)})",
+                    f"🗓️ Holiday & Exam Blocks ({len(holiday_blks)})",
+                    f"💬 Classroom Feedback Pulse ({len(pos_list) + len(neg_list)})",
+                ])
+
+                with ins_tab1:
+                    if reason_counts:
+                        rc_cols = st.columns(min(4, len(reason_counts)))
+                        for idx, (r_label, r_cnt) in enumerate(sorted(reason_counts.items(), key=lambda x: -x[1])):
+                            rc_cols[idx % len(rc_cols)].metric(r_label, r_cnt)
+                    if no_show_recs:
+                        st.dataframe(pd.DataFrame(no_show_recs), use_container_width=True, hide_index=True)
+                    else:
+                        st.caption("Zero No-Shows recorded for this reporting month.")
+
+                with ins_tab2:
+                    if holiday_blks:
+                        st.caption(
+                            "Multi-day `From Date – To Date` holiday/exam ranges are tracked here so they never "
+                            "inflate No-Show counts or trigger invalid-date errors."
+                        )
+                        st.dataframe(pd.DataFrame(holiday_blks), use_container_width=True, hide_index=True)
+                    else:
+                        st.caption("No multi-day holiday or exam date ranges detected in this reporting period.")
+
+                with ins_tab3:
+                    fb_col1, fb_col2 = st.columns(2)
+                    with fb_col1:
+                        st.markdown("**🌟 Positive Classroom Highlights**")
+                        if pos_list:
+                            st.dataframe(pd.DataFrame(pos_list), use_container_width=True, hide_index=True)
+                        else:
+                            st.caption("No detailed positive comments entered for this month.")
+                    with fb_col2:
+                        st.markdown("**⚠️ Negative Feedback & Action Items**")
+                        if neg_list:
+                            st.dataframe(pd.DataFrame(neg_list), use_container_width=True, hide_index=True)
+                        else:
+                            st.caption("No negative feedback or operational concerns logged this month.")
+
         # Full-Page Interactive Report Preview
         st.markdown("### 👁️ Full Report Preview")
         if rep.get("p2_html"):
@@ -1024,8 +1104,8 @@ with tab_guide:
         ### 1. Check Your Excel File (`school_feedback.xlsx`)
         Before uploading, keep these four simple guidelines in mind:
 - **Tab Names:** Standard naming uses **`Feedback`** for your session log tab and Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) for grade curriculum tabs — and if someone writes `Grade 3`, `Class IV`, `3`, or `Session Log`, the portal recognizes and maps it automatically.
-- **Date Format:** Standard format is **`DD/MM/YYYY`** (for example: `05/10/2026`) — and common typos like missing slashes (`05/102026`), dots (`05.10.2026`), or text months (`5 Oct 2026`) are repaired automatically.
-- **Conducted vs. No-Show:** In the `Class Conducted (1=YES, 0=NO)` column, enter **`1`** for completed classes and **`0`** for No-Shows. Leave unscheduled future rows blank.
+- **Date Format:** Standard format is **`DD/MM/YYYY`** (for example: `05/10/2026`) — common typos like missing slashes (`05/102026`), dots (`05.10.2026`), or multi-day holiday ranges (`10/10/2026 - 20/10/2026`) are handled automatically.
+- **Conducted vs. No-Show:** In the `Class Conducted (1=YES, 0=NO)` column, enter **`1`** for completed classes and **`0`** for No-Shows. If a scheduled date has a holiday, exam, or empty row, the portal classifies it safely using your row notes. Leave unscheduled future rows blank.
 - **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
 
         ### 2. Fill All Required Details & Upload on the First Tab
@@ -1034,7 +1114,7 @@ with tab_guide:
 - Optionally upload grade-wise classroom photos for Page 2.
 
         ### 3. Preview & Download
-- Click **Generate & Preview Monthly Report**, inspect the full-page preview on screen, and click **Download Official PDF Report**.
+- Click **Generate & Preview Monthly Report**, inspect the Portal Audit and full-page preview on screen, and click **Download Official PDF Report**.
         """
     )
 
