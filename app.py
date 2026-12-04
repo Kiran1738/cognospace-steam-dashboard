@@ -14,7 +14,13 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from pypdf import PdfWriter
 
 from chart_builder import build_all_charts, icon_camera_outline, icon_gallery_outline, icon_observation
-from data_analyzer import DONE_PATTERN, ROMAN_GRADES, SteamDataAnalyzer
+from data_analyzer import (
+    DONE_PATTERN,
+    ROMAN_GRADES,
+    SteamDataAnalyzer,
+    find_feedback_sheet_name,
+    normalize_grade_label,
+)
 from generate_report import calculate_optimal_grid
 from image_utils import build_activity_gallery, path_to_data_uri
 
@@ -139,8 +145,6 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-
-NUM_TO_ROMAN = {str(i + 1): r for i, r in enumerate(ROMAN_GRADES)}
 
 
 def render_html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
@@ -273,86 +277,82 @@ def render_scaled_html_preview(raw_html: str, preview_height: int = 820) -> None
     components.html(scaled_wrapper, height=preview_height, scrolling=False)
 
 
-def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str]]:
+def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str], list[str]]:
     """
-    Validates sheet names and detects active Roman numeral grades.
-    Returns (detected_roman_grades, list_of_actionable_errors).
+    Intelligently resolves Feedback & grade tabs even when teachers use variations
+    (e.g., 'feedback ', 'Session Log', '3', 'Grade 3', 'Class IV', 'Std 5').
+    Returns (detected_roman_grades, blocking_errors, auto_fix_notes).
     """
     detected: set[str] = set()
     errors: list[str] = []
+    auto_fixes: list[str] = []
+
     xl = pd.ExcelFile(io.BytesIO(excel_bytes))
     sheet_names = [str(s) for s in xl.sheet_names]
 
-    # 1. Check for exact 'Feedback' tab
-    if "Feedback" not in sheet_names:
-        close_matches = [s for s in sheet_names if s.strip().lower() == "feedback"]
-        if close_matches:
-            errors.append(
-                f"Tab **'{close_matches[0]}'** must be renamed to exact **`Feedback`** (capital 'F', no extra spaces)."
-            )
-        else:
-            errors.append(
-                "Missing required **`Feedback`** tab. Please ensure your session log sheet is named **`Feedback`**."
-            )
+    # 1. Auto-resolve Feedback sheet (handles typos, extra spaces, synonyms, or Sheet1 with Date+Class)
+    resolved_fb = find_feedback_sheet_name(xl, "Feedback")
+    if resolved_fb is None:
+        errors.append(
+            "Could not find a session log tab (expected **`Feedback`** or a tab containing `Date` and `Class` columns)."
+        )
+    elif resolved_fb != "Feedback":
+        auto_fixes.append(f"Session log tab **`{resolved_fb}`** → **`Feedback`**")
 
-    # 2. Check grade tabs for common teacher naming mistakes (e.g., '1', 'Grade 3', 'Class IV')
-    bad_grade_tabs: list[str] = []
+    # 2. Auto-resolve grade tabs ('3', 'Grade 3', 'Class IV', 'Std 5', 'III', etc.)
     for raw_name in sheet_names:
-        clean = raw_name.strip().upper()
-        if clean == "FEEDBACK":
+        if resolved_fb and raw_name == resolved_fb:
             continue
 
-        if clean in ROMAN_GRADES:
+        canon_grade = normalize_grade_label(raw_name)
+        if canon_grade:
             raw_df = pd.read_excel(xl, sheet_name=raw_name, header=None)
             if len(raw_df) > 2 and raw_df.iloc[2:, 1:3].dropna(how="all").shape[0] > 0:
-                detected.add(clean)
-        else:
-            m_num = re.fullmatch(r"(?:GRADE|CLASS|STD)?\s*[-_:]?\s*(10|[1-9])", clean)
-            m_rom = re.fullmatch(r"(?:GRADE|CLASS|STD)\s*[-_:]?\s*(I|II|III|IV|V|VI|VII|VIII|IX|X)", clean)
-            if m_num:
-                suggested = NUM_TO_ROMAN[m_num.group(1)]
-                bad_grade_tabs.append(f"Rename tab **`{raw_name}`** → **`{suggested}`**")
-            elif m_rom:
-                suggested = m_rom.group(1)
-                bad_grade_tabs.append(f"Rename tab **`{raw_name}`** → **`{suggested}`**")
+                detected.add(canon_grade)
+                if raw_name.strip() != canon_grade:
+                    auto_fixes.append(f"Tab **`{raw_name}`** → **`{canon_grade}`**")
 
-    if bad_grade_tabs:
-        errors.append(
-            "Grade tabs must use **Roman numerals only (`I` to `X`)** without numbers or prefixes. "
-            "Please fix these tabs in your Excel file:\n  - " + "\n  - ".join(bad_grade_tabs)
-        )
-
-    # 3. Also inspect the 'Class' column inside the Feedback sheet
-    if "Feedback" in sheet_names:
-        df_fb = pd.read_excel(xl, sheet_name="Feedback")
+    # 3. Inspect Class / Grade column inside the resolved Feedback sheet
+    if resolved_fb is not None:
+        df_fb = pd.read_excel(xl, sheet_name=resolved_fb)
         df_fb.columns = [str(c).strip() for c in df_fb.columns]
-        if "Class" in df_fb.columns:
-            bad_class_vals: set[str] = set()
-            for val in df_fb["Class"].dropna().unique():
+        class_col = next((c for c in ("Class", "Grade", "CLASS", "GRADE") if c in df_fb.columns), None)
+        if class_col is None:
+            errors.append(
+                f"The **`{resolved_fb}`** sheet is missing a **`Class`** (or **`Grade`**) column."
+            )
+        else:
+            unrecognized_vals: set[str] = set()
+            mapped_vals: set[str] = set()
+            for val in df_fb[class_col].dropna().unique():
                 raw_val = str(val).strip()
-                up_val = raw_val.upper()
-                if up_val in ROMAN_GRADES:
-                    detected.add(up_val)
+                if not raw_val or raw_val.lower() == "nan":
+                    continue
+                canon_val = normalize_grade_label(raw_val)
+                if canon_val:
+                    detected.add(canon_val)
+                    if raw_val.upper() != canon_val:
+                        mapped_vals.add(f"`{raw_val}` → `{canon_val}`")
                 else:
-                    m_num = re.fullmatch(r"(?:GRADE|CLASS|STD)?\s*[-_:]?\s*(10|[1-9])", up_val)
-                    m_rom = re.fullmatch(r"(?:GRADE|CLASS|STD)\s*[-_:]?\s*(I|II|III|IV|V|VI|VII|VIII|IX|X)", up_val)
-                    if m_num:
-                        bad_class_vals.add(f"`{raw_val}` → `{NUM_TO_ROMAN[m_num.group(1)]}`")
-                    elif m_rom:
-                        bad_class_vals.add(f"`{raw_val}` → `{m_rom.group(1)}`")
-            if bad_class_vals:
+                    unrecognized_vals.add(f"`{raw_val}`")
+
+            if mapped_vals:
+                auto_fixes.append(
+                    f"`{class_col}` values auto-mapped: " + ", ".join(sorted(mapped_vals))
+                )
+            if unrecognized_vals:
                 errors.append(
-                    "In the **`Feedback`** sheet's **`Class`** column, use Roman numerals only (`I`–`X`). "
-                    "Please update: " + ", ".join(sorted(bad_class_vals))
+                    f"Unrecognized grade value(s) in **`{resolved_fb}`** (`{class_col}` column): "
+                    + ", ".join(sorted(unrecognized_vals))
+                    + ". Valid grades are 1–10 (`I`–`X`)."
                 )
 
     if not detected and not errors:
         errors.append(
-            "No valid grade sheets (`I`–`X`) with lesson data were found in your workbook. "
-            "Please check the reference format sheet."
+            "No valid grade sheets or grade entries (`I`–`X` or `1`–`10`) with lesson data were found in your workbook."
         )
 
-    return sorted(detected, key=lambda g: ROMAN_GRADES.index(g)), errors
+    return sorted(detected, key=lambda g: ROMAN_GRADES.index(g)), errors, auto_fixes
 
 
 def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, str]:
@@ -366,8 +366,9 @@ def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, st
     if excel_bytes is not None:
         try:
             xl = pd.ExcelFile(io.BytesIO(excel_bytes))
-            if "Feedback" in xl.sheet_names:
-                df_fb = pd.read_excel(xl, sheet_name="Feedback")
+            resolved_fb = find_feedback_sheet_name(xl, "Feedback")
+            if resolved_fb is not None:
+                df_fb = pd.read_excel(xl, sheet_name=resolved_fb)
                 df_fb.columns = [str(c).strip() for c in df_fb.columns]
                 if "Date" in df_fb.columns:
                     parsed = pd.to_datetime(df_fb["Date"], dayfirst=True, errors="coerce").dropna()
@@ -376,7 +377,9 @@ def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, st
 
             if not candidate_dates:
                 for sheet in xl.sheet_names:
-                    if str(sheet).strip().upper() in ROMAN_GRADES:
+                    if resolved_fb and str(sheet) == resolved_fb:
+                        continue
+                    if normalize_grade_label(sheet):
                         raw_df = pd.read_excel(xl, sheet_name=sheet, header=None)
                         for val in raw_df.iloc[2:, 3:].values.flatten():
                             if pd.notna(val):
@@ -439,8 +442,9 @@ def validate_academic_year_match(
     if excel_bytes is not None:
         try:
             xl = pd.ExcelFile(io.BytesIO(excel_bytes))
-            if "Feedback" in xl.sheet_names:
-                df_fb = pd.read_excel(xl, sheet_name="Feedback")
+            resolved_fb = find_feedback_sheet_name(xl, "Feedback")
+            if resolved_fb is not None:
+                df_fb = pd.read_excel(xl, sheet_name=resolved_fb)
                 df_fb.columns = [str(c).strip() for c in df_fb.columns]
                 if "Date" in df_fb.columns:
                     parsed_dates = pd.to_datetime(df_fb["Date"], dayfirst=True, errors="coerce").dropna()
@@ -458,7 +462,7 @@ def validate_academic_year_match(
                             inferred_ay = f"{inferred_start_yr}-{str(inferred_start_yr + 1)[-2:]}"
                             errors.append(
                                 f"**Excel Academic Year Mismatch:** You selected Academic Year **{academic_year}**, "
-                                f"but the uploaded `Feedback` sheet only contains dates from **{min_d}** to **{max_d}** "
+                                f"but the uploaded `{resolved_fb}` sheet only contains dates from **{min_d}** to **{max_d}** "
                                 f"(which belongs to Academic Year **{inferred_ay}**). Please select **{inferred_ay}** "
                                 f"or upload the **{academic_year}** Excel sheet."
                             )
@@ -697,6 +701,7 @@ with tab_generate:
 
     detected_grades: list[str] = []
     excel_validation_errors: list[str] = []
+    excel_auto_fixes: list[str] = []
     ay_validation_errors: list[str] = validate_academic_year_match(
         academic_year=academic_year,
         start_month=academic_year_start_month,
@@ -710,14 +715,19 @@ with tab_generate:
 
     if uploaded_excel is not None:
         try:
-            detected_grades, excel_validation_errors = inspect_excel_workbook(excel_bytes_val)
+            detected_grades, excel_validation_errors, excel_auto_fixes = inspect_excel_workbook(excel_bytes_val)
             if excel_validation_errors:
                 for err in excel_validation_errors:
-                    st.error(f"❌ **Workbook Formatting Error:** {err}")
+                    st.error(f"❌ **Workbook Error:** {err}")
             elif detected_grades and not ay_validation_errors and not is_multi_month and date_from <= date_to:
+                auto_fix_msg = (
+                    f"<br>✨ **Auto-Normalized:** {'; '.join(excel_auto_fixes)}"
+                    if excel_auto_fixes
+                    else ""
+                )
                 st.info(
                     f"📋 **Auto-Detected Grades:** {', '.join(detected_grades)} &nbsp;|&nbsp; "
-                    f"📅 **Academic Year Start:** {start_month_desc}"
+                    f"📅 **Academic Year Start:** {start_month_desc}{auto_fix_msg}"
                 )
         except Exception as e:
             excel_validation_errors.append(f"Could not read Excel file: {e}")
@@ -788,12 +798,12 @@ with tab_generate:
         elif excel_validation_errors:
             st.session_state.pop("generated_report", None)
             st.error(
-                "⚠️ **Cannot Generate Report — Please Fix the Excel Formatting Errors Shown Above:**\n\n"
+                "⚠️ **Cannot Generate Report — Please Fix the Workbook Errors Shown Above:**\n\n"
                 + "\n".join(f"- {err}" for err in excel_validation_errors)
             )
         elif not detected_grades:
             st.session_state.pop("generated_report", None)
-            st.error("⚠️ No active Roman numeral grades (`I`–`X`) were found in your uploaded Excel workbook.")
+            st.error("⚠️ No active grades (`I`–`X` or `1`–`10`) were found in your uploaded Excel workbook.")
         else:
             with st.spinner("Validating Excel data, building charts, and rendering your report preview..."):
                 try:
@@ -1006,8 +1016,8 @@ with tab_guide:
     st.markdown(
         """
         ### 1. Check Your Excel File (`school_feedback.xlsx`)
-        Before uploading, make sure your workbook follows these four rules:
-- **Tab Names:** Your session log tab must be named **`Feedback`**, and each grade curriculum tab must use **Roman numerals only** (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) — do not name tabs `1`, `2`, or `Grade 3`.
+        Before uploading, keep these four simple guidelines in mind:
+- **Tab Names:** Standard naming uses **`Feedback`** for your session log tab and Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) for grade curriculum tabs — and if someone writes `Grade 3`, `Class IV`, `3`, or `Session Log`, the portal recognizes and maps it automatically.
 - **Date Format:** Enter all dates as **`DD/MM/YYYY`** (for example: `05/10/2026`). Avoid missing slashes like `05/102026`.
 - **Conducted vs. No-Show:** In the `Class Conducted (1=YES, 0=NO)` column, enter **`1`** for completed classes and **`0`** for No-Shows. Leave unscheduled future rows blank.
 - **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
