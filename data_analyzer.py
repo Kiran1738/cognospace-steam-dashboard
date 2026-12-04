@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -47,7 +47,7 @@ BAR_COLORS = [
     "#4E73A8", "#4E73A8",
 ]
 
-DONE_PATTERN = re.compile(r"done.{0,3}?(\d{1,2}/\d{1,2}/\d{4})", re.IGNORECASE)
+DONE_PATTERN = re.compile(r"done\s*[-_.:]?\s*(.+)", re.IGNORECASE)
 
 ORDINAL_TO_ROMAN = {
     "1ST": "I", "FIRST": "I", "ONE": "I",
@@ -67,6 +67,71 @@ FEEDBACK_SYNONYMS = {
     "session log", "sessions", "session", "daily log", "log",
     "tracker", "activity log", "delivery log", "class log",
 }
+
+
+def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
+    """
+    Intelligently parses teacher-entered dates in Indian DD/MM/YYYY convention,
+    auto-repairing missing slashes ('05/102026', '05102026'), dots/spaces ('05.10.26'),
+    2-digit years ('5/10/26'), month names ('5th Oct 2026'), and Excel serial numbers.
+    """
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return pd.NaT
+    if isinstance(value, pd.Timestamp):
+        return value.normalize()
+    if isinstance(value, datetime):
+        return pd.Timestamp(value).normalize()
+
+    # Handle numeric Excel serial dates (e.g., 46300)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if 20000 <= value <= 80000:
+            try:
+                return pd.to_datetime(value, unit="D", origin="1899-12-30").normalize()
+            except Exception:
+                return pd.NaT
+        return pd.NaT
+
+    text = str(value).replace("\u00A0", " ").strip().strip("'\".,;:")
+    if not text or text.lower() in {"nan", "nat", "none", "tbd", "na", "n/a", "-"}:
+        return pd.NaT
+
+    # Strip trailing time portion if present (e.g. "2026-10-05 00:00:00")
+    text_no_time = re.sub(r"\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?$", "", text, flags=re.I).strip()
+
+    # 1. Compact digit patterns with missing slashes:
+    #    - DDMMYYYY -> "05102026"
+    #    - D/MMYYYY or DD/MMYYYY -> "5/102026", "05/102026"
+    #    - DDMM/YYYY -> "0510/2026"
+    m_compact = re.fullmatch(r"(\d{1,2})[/.\-\s]?(\d{2})[/.\-\s]?(\d{4})", text_no_time)
+    if m_compact:
+        d, m, y = int(m_compact.group(1)), int(m_compact.group(2)), int(m_compact.group(3))
+        try:
+            return pd.Timestamp(datetime(y, m, d)).normalize()
+        except ValueError:
+            pass
+
+    # 2. Separated numeric dates with '/', '-', '.', or spaces (supports 2-digit or 4-digit year):
+    #    e.g. "5/10/26", "05.10.2026", "05//10/2026", "2026-10-05"
+    m_sep = re.fullmatch(r"(\d{1,4})[/.\-\s]+(\d{1,2})[/.\-\s]+(\d{1,4})", text_no_time)
+    if m_sep:
+        p1, p2, p3 = int(m_sep.group(1)), int(m_sep.group(2)), int(m_sep.group(3))
+        if p1 > 1900:  # YYYY-MM-DD
+            y, m, d = p1, p2, p3
+        else:  # DD/MM/YYYY or DD/MM/YY
+            d, m = p1, p2
+            y = p3 + 2000 if p3 < 100 else p3
+        try:
+            return pd.Timestamp(datetime(y, m, d)).normalize()
+        except ValueError:
+            return pd.NaT
+
+    # 3. Text month names & ordinals (e.g. "5th Oct 2026", "05-October-26", "Oct 5, 2026")
+    cleaned_words = re.sub(r"\b(\d{1,2})(?:st|nd|rd|th)\b", r"\1", text_no_time, flags=re.I)
+    parsed = pd.to_datetime(cleaned_words, dayfirst=True, errors="coerce")
+    if pd.notna(parsed):
+        return parsed.normalize()
+
+    return pd.NaT
 
 
 def normalize_grade_label(value: Any) -> str:
@@ -171,7 +236,7 @@ def _covered_sub_modules_for_grade(
             sub_domain = _normalize_sub_module(lesson.get("sub_domain", ""))
             if not sub_domain:
                 continue
-            if any(DONE_PATTERN.search(status) for status in lesson.get("sections", {}).values()):
+            if any(_parse_done_date(status) is not None for status in lesson.get("sections", {}).values()):
                 sub_modules.add(sub_domain)
 
     return ", ".join(sorted(sub_modules)) if sub_modules else "—"
@@ -291,10 +356,8 @@ def _parse_done_date(value: str) -> datetime | None:
     match = DONE_PATTERN.search(str(value))
     if not match:
         return None
-    try:
-        return datetime.strptime(match.group(1), "%d/%m/%Y")
-    except ValueError:
-        return None
+    ts = parse_flexible_date(match.group(1))
+    return ts.to_pydatetime() if pd.notna(ts) else None
 
 
 def _percentages(
@@ -373,14 +436,15 @@ class SteamDataAnalyzer:
         self.has_feedback_module_col: bool = False
         self.invalid_date_count: int = 0
         self.invalid_date_details: list[str] = []
+        self.auto_healed_dates: list[str] = []
 
     def _parse_config_date(self, value: str, label: str) -> pd.Timestamp | None:
         if not value:
             return None
-        try:
-            return pd.to_datetime(value, dayfirst=True).normalize()
-        except Exception as exc:
-            raise ValueError(f"Invalid {label}: {value!r}") from exc
+        ts = parse_flexible_date(value)
+        if pd.isna(ts):
+            raise ValueError(f"Invalid {label}: {value!r}")
+        return ts
 
     def _set_reporting_periods(self) -> None:
         self._report_start = self._parse_config_date(self.date_from, "date_from")
@@ -420,18 +484,14 @@ class SteamDataAnalyzer:
         filtered = df.copy()
         
         if from_date and self.date_from:
-            try:
-                from_dt = pd.to_datetime(self.date_from, dayfirst=True)
+            from_dt = parse_flexible_date(self.date_from)
+            if pd.notna(from_dt):
                 filtered = filtered[filtered["Date"] >= from_dt]
-            except Exception:
-                pass
         
         if to_date and self.date_to:
-            try:
-                to_dt = pd.to_datetime(self.date_to, dayfirst=True)
+            to_dt = parse_flexible_date(self.date_to)
+            if pd.notna(to_dt):
                 filtered = filtered[filtered["Date"] <= to_dt]
-            except Exception:
-                pass
         
         return filtered
 
@@ -467,26 +527,19 @@ class SteamDataAnalyzer:
         df["Class"] = df["Class"].apply(_normalize_grade)
 
         raw_dates = df["Date"].copy()
+        df["Date"] = raw_dates.map(parse_flexible_date)
 
-        def coerce_date(value: Any) -> pd.Timestamp | pd.NaT:
-            if pd.isna(value):
-                return pd.NaT
-            if isinstance(value, pd.Timestamp):
-                return value.normalize()
-            if isinstance(value, datetime):
-                return pd.Timestamp(value).normalize()
-            text = str(value).strip()
-            for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d"):
-                try:
-                    return pd.Timestamp(datetime.strptime(text, fmt)).normalize()
-                except ValueError:
-                    continue
-            try:
-                return pd.to_datetime(value, errors="coerce").normalize()
-            except Exception:
-                return pd.NaT
+        # Record any string date typos that were automatically repaired
+        self.auto_healed_dates = []
+        for idx in df.index:
+            raw_val = raw_dates.loc[idx]
+            parsed_val = df.loc[idx, "Date"]
+            if isinstance(raw_val, str) and pd.notna(parsed_val):
+                raw_clean = raw_val.strip()
+                canonical_str = parsed_val.strftime("%d/%m/%Y")
+                if raw_clean and raw_clean != canonical_str and not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:\s+00:00:00)?", raw_clean):
+                    self.auto_healed_dates.append(f"Row {int(idx) + 2} (`{raw_clean}` → `{canonical_str}`)")
 
-        df["Date"] = raw_dates.map(coerce_date)
         bad_mask = raw_dates.notna() & df["Date"].isna()
         self.invalid_date_count = int(bad_mask.sum())
         self.invalid_date_details = [
@@ -992,6 +1045,7 @@ class SteamDataAnalyzer:
                 "academic_month_labels": academic_month_labels,
                 "invalid_date_count": getattr(self, "invalid_date_count", 0),
                 "invalid_date_details": getattr(self, "invalid_date_details", []),
+                "auto_healed_dates": getattr(self, "auto_healed_dates", []),
             },
             "monthly": {
                 "labels": academic_month_labels,
@@ -1079,17 +1133,13 @@ class SteamDataAnalyzer:
         date_from_str = None
         date_to_str = None
         if self.date_from:
-            try:
-                from_dt = pd.to_datetime(self.date_from, dayfirst=True)
+            from_dt = parse_flexible_date(self.date_from)
+            if pd.notna(from_dt):
                 date_from_str = from_dt.strftime("%b %Y")
-            except Exception:
-                pass
         if self.date_to:
-            try:
-                to_dt = pd.to_datetime(self.date_to, dayfirst=True)
+            to_dt = parse_flexible_date(self.date_to)
+            if pd.notna(to_dt):
                 date_to_str = to_dt.strftime("%b %Y")
-            except Exception:
-                pass
         
         months = activities_df["Date"].dropna()
         if not date_from_str and len(months) > 0:
