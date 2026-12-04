@@ -478,7 +478,27 @@ logo_col, title_col = st.columns([1.3, 4.7], vertical_alignment="center")
 with logo_col:
     company_logo_file = ROOT / "logos" / "company_logo.png"
     if company_logo_file.exists():
-        st.image(str(company_logo_file), width=230)
+        logo_uri = path_to_data_uri(company_logo_file)
+        st.markdown(
+            f"""
+            <div style="
+                background: linear-gradient(135deg, #2b4c7e 0%, #3d649e 100%);
+                padding: 12px 16px;
+                border-radius: 12px;
+                border-bottom: 4px solid #f58220;
+                min-height: 92px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                margin-bottom: 1.2rem;
+            ">
+                <a href="https://cognospace.in" target="_blank" title="Visit CognoSpace Official Website">
+                    <img src="{logo_uri}" alt="CognoSpace Experiential Learning" style="width:215px; height:auto; display:block;" />
+                </a>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 with title_col:
     st.markdown(
         """
