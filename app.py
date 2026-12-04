@@ -786,7 +786,6 @@ with tab_generate:
     st.markdown('<div class="step-badge">STEP 3 OF 3</div>', unsafe_allow_html=True)
 
     if st.button("🚀 Generate & Preview Monthly Report", type="primary", use_container_width=True):
-        # Reset verification sign-off whenever a fresh generation is triggered
         st.session_state["confirm_report_accuracy"] = False
 
         missing_fields: list[str] = []
@@ -866,19 +865,32 @@ with tab_generate:
                         reporting_info = metrics.get("reporting", {})
                         invalid_dates = reporting_info.get("invalid_date_count", 0)
                         invalid_details = reporting_info.get("invalid_date_details", [])
+                        grade_sheet_errs = reporting_info.get("grade_sheet_errors", [])
                         monthly_kpis = metrics.get("monthly_kpis", {})
 
-                        # ── GATE 1: Hard-Block on Unparseable Dates or Empty Reporting Month ──
+                        # ── GATE 1A: Hard-Block on Unparseable Dates in Feedback Tab ──
                         if invalid_dates > 0:
                             st.session_state.pop("generated_report", None)
                             detail_bullets = "\n".join(f"  - {item}" for item in invalid_details)
                             st.error(
-                                f"🛑 **Report Blocked — {invalid_dates} Invalid Date Cell(s) Found in `Feedback`:**\n\n"
+                                f"🛑 **Report Blocked — {invalid_dates} Invalid Date Cell(s) Found in Session Log:**\n\n"
                                 f"To prevent sharing inaccurate numbers with the school, please fix these rows in your Excel file and re-upload:\n"
                                 f"{detail_bullets}"
                             )
                             st.stop()
 
+                        # ── GATE 1B: Hard-Block on Malformed 'Done-DD/MM/YYYY' Cells in Grade Tabs ──
+                        if grade_sheet_errs:
+                            st.session_state.pop("generated_report", None)
+                            grade_err_bullets = "\n".join(f"  - {item}" for item in grade_sheet_errs)
+                            st.error(
+                                f"🛑 **Report Blocked — {len(grade_sheet_errs)} Invalid Completion Cell(s) Found in Grade Tabs:**\n\n"
+                                f"Malformed `Done` entries lower the school's Completion Rate (%). Please fix these exact cells in your Excel file and re-upload:\n"
+                                f"{grade_err_bullets}"
+                            )
+                            st.stop()
+
+                        # ── GATE 1C: Hard-Block on Empty Reporting Month ──
                         if monthly_kpis.get("total_sessions", 0) == 0 and monthly_kpis.get("total_no_shows", 0) == 0:
                             st.session_state.pop("generated_report", None)
                             st.error(
@@ -1024,7 +1036,7 @@ with tab_generate:
         auto_healed = reporting_info.get("auto_healed_dates", [])
         if auto_healed:
             st.info(
-                f"✨ **Auto-Repaired Date Format(s):** {len(auto_healed)} date typo(s) in your `Feedback` sheet "
+                f"✨ **Auto-Repaired Date Format(s):** {len(auto_healed)} date typo(s) in your workbook "
                 f"were automatically corrected ({', '.join(auto_healed[:6])}{'...' if len(auto_healed) > 6 else ''})."
             )
 
@@ -1061,8 +1073,8 @@ with tab_generate:
 
             with st.expander(
                 f"🧠 Portal Intelligence (Internal View Only — Not Printed in PDF): "
-                f"{len(intent_recs)} Analyzed Comment(s) · {len(no_show_recs)} No-Show(s) · "
-                f"{len(holiday_blks)} Holiday/Exam Block(s) · {len(neg_list)} Concern(s)",
+                f"{len(intent_recs)} Analyzed Comment(s) · {len(no_show_recs)} Session No-Show(s) · "
+                f"{len(holiday_blks)} Holiday/Exam Closure(s) · {len(neg_list)} Concern(s)",
                 expanded=bool(neg_list or holiday_blks or inferred_notes),
             ):
                 if inferred_notes:
@@ -1074,8 +1086,8 @@ with tab_generate:
 
                 ins_tab1, ins_tab2, ins_tab3, ins_tab4 = st.tabs([
                     f"🎯 Comment Intentions & Signals ({len(intent_recs)})",
-                    f"🚫 No-Show Breakdown ({len(no_show_recs)})",
-                    f"🗓️ Holiday & Exam Blocks ({len(holiday_blks)})",
+                    f"🚫 Session No-Show Breakdown ({len(no_show_recs)})",
+                    f"🗓️ Holidays & Exam Closures ({len(holiday_blks)})",
                     f"💬 Positive vs. Negative Split ({len(pos_list) + len(neg_list)})",
                 ])
 
@@ -1090,6 +1102,7 @@ with tab_generate:
                         st.caption("No feedback comments entered for this reporting month.")
 
                 with ins_tab2:
+                    st.caption("Holidays and Exam days are excluded here so Monthly No-Shows reflects only missed lab sessions on working school days.")
                     if reason_counts:
                         rc_cols = st.columns(min(4, len(reason_counts)))
                         for idx, (r_label, r_cnt) in enumerate(sorted(reason_counts.items(), key=lambda x: -x[1])):
@@ -1097,17 +1110,17 @@ with tab_generate:
                     if no_show_recs:
                         st.dataframe(pd.DataFrame(no_show_recs), use_container_width=True, hide_index=True)
                     else:
-                        st.caption("Zero No-Shows recorded for this reporting month.")
+                        st.caption("Zero Session No-Shows recorded for this reporting month.")
 
                 with ins_tab3:
                     if holiday_blks:
                         st.caption(
-                            "Multi-day `From Date – To Date` holiday/exam ranges are tracked here so they never "
-                            "inflate No-Show counts or trigger invalid-date errors."
+                            "Single-day or multi-day Holiday & Exam entries are tracked here so they never "
+                            "inflate the school's Monthly No-Shows KPI."
                         )
                         st.dataframe(pd.DataFrame(holiday_blks), use_container_width=True, hide_index=True)
                     else:
-                        st.caption("No multi-day holiday or exam date ranges detected in this reporting period.")
+                        st.caption("No holiday or exam closures logged in this reporting period.")
 
                 with ins_tab4:
                     fb_col1, fb_col2 = st.columns(2)
@@ -1463,8 +1476,8 @@ with tab_guide:
         ### 1. Check Your Excel File (`school_feedback.xlsx`)
         Before uploading, keep these four simple guidelines in mind:
 - **Tab Names:** Standard naming uses **`Feedback`** for your session log tab and Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) for grade curriculum tabs — and if someone writes `Grade 3`, `Class IV`, `3`, or `Session Log`, the portal recognizes and maps it automatically.
-- **Date Format:** Standard format is **`DD/MM/YYYY`** (for example: `05/10/2026`) — common typos like missing slashes (`05/102026`), dots (`05.10.2026`), or multi-day holiday ranges (`10/10/2026 - 20/10/2026`) are handled automatically. Unparseable dates are blocked so inaccurate reports are never shared.
-- **Conducted vs. No-Show:** In the `Class Conducted (1=YES, 0=NO)` column, enter **`1`** for completed classes and **`0`** for No-Shows. If a scheduled date has a holiday, exam, or empty row, the portal classifies it safely using your row notes. Leave unscheduled future rows blank.
+- **Date Format & Grade `Done` Cells:** Standard format is **`DD/MM/YYYY`** in `Feedback` and **`Done-DD/MM/YYYY`** in grade tabs — common typos like missing slashes (`05/102026`, `Done-19/082026`) or multi-day holiday ranges (`10/10/2026 - 20/10/2026`) are repaired automatically, while invalid dates are flagged with exact row/column locations.
+- **Conducted vs. No-Show:** In the `Class Conducted (1=YES, 0=NO)` column, enter **`1`** for completed classes and **`0`** for No-Shows. Holidays and Exam closures are separated automatically so they never inflate No-Show numbers. Leave unscheduled future rows blank.
 - **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
 
         ### 2. Fill All Required Details & Upload on the First Tab
