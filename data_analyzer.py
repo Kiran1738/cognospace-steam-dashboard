@@ -91,22 +91,23 @@ def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
     auto-repairing missing slashes ('05/102026', '05102026'), dots/spaces ('05.10.26'),
     2-digit years ('5/10/26'), month names ('5th Oct 2026'), and Excel serial numbers.
     """
-    if value is None or (isinstance(value, float) and pd.isna(value)):
+    if value is None or pd.isna(value):
         return pd.NaT
     if isinstance(value, pd.Timestamp):
-        return value.normalize()
+        return value.normalize() if pd.notna(value) else pd.NaT
     if isinstance(value, datetime):
-        return pd.Timestamp(value).normalize()
+        ts = pd.Timestamp(value)
+        return ts.normalize() if pd.notna(ts) else pd.NaT
 
     # Handle numeric Excel serial dates (e.g., 46300)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         if 20000 <= value <= 80000:
             try:
-                return pd.to_datetime(value, unit="D", origin="1899-12-30").normalize()
+                ts = pd.to_datetime(value, unit="D", origin="1899-12-30", errors="coerce")
+                return ts.normalize() if pd.notna(ts) else pd.NaT
             except Exception:
                 return pd.NaT
         return pd.NaT
-
     text = str(value).replace("\u00A0", " ").strip().strip("'\".,;:")
     if not text or text.lower() in {"nan", "nat", "none", "tbd", "na", "n/a", "-"}:
         return pd.NaT
