@@ -48,6 +48,7 @@ BAR_COLORS = [
 ]
 
 DONE_PATTERN = re.compile(r"done\s*[-_.:]?\s*(.+)", re.IGNORECASE)
+PENDING_PLACEHOLDERS = {"", "nan", "nat", "none", "pending", "tbd", "na", "n/a", "-", "not done", "upcoming", "scheduled"}
 
 ORDINAL_TO_ROMAN = {
     "1ST": "I", "FIRST": "I", "ONE": "I",
@@ -141,6 +142,16 @@ INTENTION_RULES: list[tuple[str, tuple[str, ...], str]] = [
 ]
 
 
+def _col_idx_to_excel_letter(col_idx: int) -> str:
+    """Converts 0-based column index (0 -> A, 3 -> D, 26 -> AA) to Excel column letters."""
+    result = ""
+    n = col_idx + 1
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        result = chr(65 + rem) + result
+    return result
+
+
 def classify_comment_intention(
     pos_text: str,
     neg_text: str,
@@ -158,14 +169,13 @@ def classify_comment_intention(
 
     if status_label in {"No-Show", "Holiday / Exam Block"}:
         if any(k in combined for k in HOLIDAY_KEYWORDS):
-            return "Schedule Disruption", "Holiday / Break: No makeup needed if in academic calendar"
+            return "Schedule Disruption", "Holiday / Break: Excluded from No-Shows; no makeup needed if scheduled"
         if any(k in combined for k in EXAM_KEYWORDS):
-            return "Schedule Disruption", "Exam Block: Schedule catch-up activity post-exams"
+            return "Schedule Disruption", "Exam Block: Excluded from No-Shows; schedule catch-up post-exams"
         if any(k in combined for k in EVENT_KEYWORDS):
             return "Schedule Disruption", "School Event: Reschedule missed section next week"
         return "Schedule Disruption", f"No-Show ({reason_category or 'Unfilled'}): Confirm with school coordinator"
 
-    # Prioritize negative/concern text first so operational blockers are never masked by polite positives
     neg_low = n.lower()
     if neg_low and neg_low not in {"nil", "none", "no", "-", "na", "n/a", "nothing"}:
         for category, keywords, signal in INTENTION_RULES[:5]:
@@ -211,7 +221,6 @@ def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
     if not text or text.lower() in {"nan", "nat", "none", "tbd", "na", "n/a", "-"}:
         return pd.NaT
 
-    # Strip trailing time portion if present (e.g. "2026-10-05 00:00:00")
     text_no_time = re.sub(r"\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?$", "", text, flags=re.I).strip()
 
     # 1. Compact digit patterns with missing slashes:
@@ -589,6 +598,7 @@ class SteamDataAnalyzer:
         self.has_feedback_module_col: bool = False
         self.invalid_date_count: int = 0
         self.invalid_date_details: list[str] = []
+        self.invalid_grade_cells: list[str] = []
         self.auto_healed_dates: list[str] = []
         self.portal_insights: dict[str, Any] = {}
         self._all_holiday_blocks: list[dict[str, Any]] = []
@@ -743,7 +753,7 @@ class SteamDataAnalyzer:
                 if rng_end >= self._report_start and rng_start <= self._report_end:
                     holiday_blocks.append({
                         "Row": blk_item["row"],
-                        "Date Range": blk_item["date_range"],
+                        "Date / Range": blk_item["date_range"],
                         "Days": blk_item["days"],
                         "Category": blk_item["category"],
                         "Note": blk_item["note"],
@@ -758,13 +768,14 @@ class SteamDataAnalyzer:
                 raw_clean = raw_val.strip()
                 canonical_str = ts.strftime("%d/%m/%Y")
                 if raw_clean and raw_clean != canonical_str and not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:\s+00:00:00)?", raw_clean):
-                    self.auto_healed_dates.append(f"Row {int(idx) + 2} (`{raw_clean}` → `{canonical_str}`)")
+                    self.auto_healed_dates.append(f"`{self.feedback_sheet}` Row {int(idx) + 2} (`{raw_clean}` → `{canonical_str}`)")
             elif pd.notna(raw_val) and str(raw_val).strip() and str(raw_val).strip().lower() != "nan" and pd.isna(ts):
                 self.invalid_date_count += 1
-                self.invalid_date_details.append(f"Row {int(idx) + 2} (`{str(raw_val).strip()}`)")
+                self.invalid_date_details.append(f"`{self.feedback_sheet}` Sheet → Row {int(idx) + 2} (`{str(raw_val).strip()}`)")
 
         df["Date"] = pd.Series(parsed_dates, index=df.index)
 
+        # Smart Conducted (1), Session No-Show (0), vs. Holiday/Exam Closure (None)
         resolved_status: list[int | None] = []
         row_reasons: list[str] = []
         row_intentions: list[str] = []
@@ -813,22 +824,84 @@ class SteamDataAnalyzer:
                 row_signals.append(es)
                 continue
 
-            # 2. Explicit No-Show (0 / NO / N)
+            # 2. Explicit 0 / NO / N: separate School Holidays & Exams from actual Session No-Shows
             if cond_str in {"0", "0.0", "NO", "N", "FALSE", "NO SHOW", "NOSHOW", "CANCELLED"}:
                 r_lbl = _classify_reason_label(combined_txt, is_blank_row=is_blank_payload)
-                resolved_status.append(0)
-                row_reasons.append(r_lbl)
-                ic, es = classify_comment_intention(pos_txt, neg_txt, status_label="No-Show", reason_category=r_lbl)
-                row_intentions.append(ic)
-                row_signals.append(es)
+                if r_lbl in {"Holiday / Vacation", "Exams / Assessment"}:
+                    resolved_status.append(None)
+                    row_reasons.append(r_lbl)
+                    ic, es = classify_comment_intention(pos_txt, neg_txt, status_label="Holiday / Exam Block", reason_category=r_lbl)
+                    row_intentions.append(ic)
+                    row_signals.append(es)
+                    dt_fmt = row_dt.strftime("%d/%m/%Y") if pd.notna(row_dt) else "—"
+                    blk_entry = {
+                        "row": int(idx) + 2,
+                        "date_range": dt_fmt,
+                        "days": 1,
+                        "category": r_lbl,
+                        "note": combined_txt or r_lbl,
+                        "grade": cls_txt or "All",
+                        "pos_text": pos_txt,
+                        "neg_text": neg_txt,
+                        "intention": ic,
+                        "signal": es,
+                    }
+                    self._all_holiday_blocks.append(blk_entry)
+                    if pd.notna(row_dt) and self._report_start <= row_dt <= self._report_end:
+                        holiday_blocks.append({
+                            "Row": blk_entry["row"],
+                            "Date / Range": dt_fmt,
+                            "Days": 1,
+                            "Category": r_lbl,
+                            "Note": blk_entry["note"],
+                        })
+                else:
+                    resolved_status.append(0)
+                    row_reasons.append(r_lbl)
+                    ic, es = classify_comment_intention(pos_txt, neg_txt, status_label="No-Show", reason_category=r_lbl)
+                    row_intentions.append(ic)
+                    row_signals.append(es)
                 continue
 
             # 3. Blank 'Class Conducted' cell: infer safely only if Date is on or before Report End Date
             if pd.notna(row_dt) and row_dt <= self._report_end:
                 low_comb = combined_txt.lower()
-                is_holiday_or_exam = any(k in low_comb for k in HOLIDAY_KEYWORDS + EXAM_KEYWORDS + EVENT_KEYWORDS)
+                is_holiday_or_exam = any(k in low_comb for k in HOLIDAY_KEYWORDS + EXAM_KEYWORDS)
+                is_event_or_noshow = any(k in low_comb for k in EVENT_KEYWORDS)
 
-                if is_blank_payload or is_holiday_or_exam:
+                if is_holiday_or_exam:
+                    reason_lbl = _classify_reason_label(combined_txt, is_blank_row=is_blank_payload)
+                    resolved_status.append(None)
+                    row_reasons.append(reason_lbl)
+                    ic, es = classify_comment_intention(pos_txt, neg_txt, status_label="Holiday / Exam Block", reason_category=reason_lbl)
+                    row_intentions.append(ic)
+                    row_signals.append(es)
+                    dt_fmt = row_dt.strftime("%d/%m/%Y")
+                    blk_entry = {
+                        "row": int(idx) + 2,
+                        "date_range": dt_fmt,
+                        "days": 1,
+                        "category": reason_lbl,
+                        "note": combined_txt or reason_lbl,
+                        "grade": cls_txt or "All",
+                        "pos_text": pos_txt,
+                        "neg_text": neg_txt,
+                        "intention": ic,
+                        "signal": es,
+                    }
+                    self._all_holiday_blocks.append(blk_entry)
+                    if self._report_start <= row_dt <= self._report_end:
+                        holiday_blocks.append({
+                            "Row": blk_entry["row"],
+                            "Date / Range": dt_fmt,
+                            "Days": 1,
+                            "Category": reason_lbl,
+                            "Note": blk_entry["note"],
+                        })
+                        inferred_status_notes.append(
+                            f"Row {int(idx) + 2} ({dt_fmt}) → {reason_lbl} (excluded from No-Shows)"
+                        )
+                elif is_blank_payload or is_event_or_noshow:
                     reason_lbl = _classify_reason_label(combined_txt, is_blank_row=is_blank_payload)
                     resolved_status.append(0)
                     row_reasons.append(reason_lbl)
@@ -884,7 +957,7 @@ class SteamDataAnalyzer:
         raw_ytd_activities = ytd[ytd["Sub Module"] != ""].copy()
         self._ytd_activities = _dedupe_activities(raw_ytd_activities)
 
-        # Monthly No-Shows (resolved == 0 within the reporting month)
+        # Monthly No-Shows (strictly active-day No-Shows; excludes Holidays & Exams)
         no_show_flag = df["_resolved_conducted"] == 0
         self._no_shows = self._apply_date_filter(df[no_show_flag].copy())
 
@@ -1015,7 +1088,6 @@ class SteamDataAnalyzer:
                 "Execution_Signal": str(r["_execution_signal"]).strip(),
             })
 
-        # Also log multi-day Holiday / Exam blocks as single summary rows
         for blk in self._all_holiday_blocks:
             session_records.append({
                 "Date": blk["date_range"],
@@ -1060,6 +1132,8 @@ class SteamDataAnalyzer:
         if xl is None:
             xl = pd.ExcelFile(self.excel_path)
 
+        self.invalid_grade_cells = []
+
         canonical_to_sheets: dict[str, list[str]] = defaultdict(list)
         for raw_sheet in xl.sheet_names:
             if str(raw_sheet) == self.feedback_sheet:
@@ -1096,8 +1170,48 @@ class SteamDataAnalyzer:
                         if not header or header.lower() == "nan":
                             header = f"S{col_idx - 2}"
                         val = row.iloc[col_idx]
-                        if pd.notna(val) and str(val).strip():
-                            sections[header] = str(val).strip()
+                        if pd.isna(val):
+                            continue
+
+                        cell_str = str(val).strip()
+                        if cell_str.lower() in PENDING_PLACEHOLDERS:
+                            continue
+
+                        excel_row_num = row_idx + 1
+                        col_letter = _col_idx_to_excel_letter(col_idx)
+                        lesson_lbl = lesson or sub_domain or "Unnamed Lesson"
+
+                        # Validate completion cells in grade sheets so Completion % is never understated
+                        m_done = DONE_PATTERN.search(cell_str)
+                        if m_done:
+                            date_part = m_done.group(1).strip()
+                            parsed_ts = parse_flexible_date(date_part)
+                            if pd.notna(parsed_ts):
+                                canonical_done = f"Done-{parsed_ts.strftime('%d/%m/%Y')}"
+                                sections[header] = canonical_done
+                                if cell_str != canonical_done:
+                                    self.auto_healed_dates.append(
+                                        f"Grade Tab `{sheet_name}` Row {excel_row_num}, Sec {header} (`{cell_str}` → `{canonical_done}`)"
+                                    )
+                            else:
+                                self.invalid_grade_cells.append(
+                                    f"Grade Tab **`{sheet_name}`** → **Row {excel_row_num}, Col {col_letter} (Section {header})** "
+                                    f"[Lesson: *{lesson_lbl}*]: found `{cell_str}` — invalid date (expected `Done-DD/MM/YYYY`)"
+                                )
+                        else:
+                            # Catch typos like 'Done', 'Completed', 'Dnoe-19/08/2026', or bare dates without 'Done-'
+                            bare_ts = parse_flexible_date(cell_str)
+                            if pd.notna(bare_ts):
+                                canonical_done = f"Done-{bare_ts.strftime('%d/%m/%Y')}"
+                                sections[header] = canonical_done
+                                self.auto_healed_dates.append(
+                                    f"Grade Tab `{sheet_name}` Row {excel_row_num}, Sec {header} (`{cell_str}` → `{canonical_done}`)"
+                                )
+                            else:
+                                self.invalid_grade_cells.append(
+                                    f"Grade Tab **`{sheet_name}`** → **Row {excel_row_num}, Col {col_letter} (Section {header})** "
+                                    f"[Lesson: *{lesson_lbl}*]: found `{cell_str}` — missing or malformed `Done-DD/MM/YYYY`"
+                                )
 
                     if sub_domain or lesson or sections:
                         raw_mod = row.iloc[0] if pd.notna(row.iloc[0]) else ""
@@ -1517,6 +1631,7 @@ class SteamDataAnalyzer:
                 "academic_month_labels": academic_month_labels,
                 "invalid_date_count": getattr(self, "invalid_date_count", 0),
                 "invalid_date_details": getattr(self, "invalid_date_details", []),
+                "invalid_grade_cells": getattr(self, "invalid_grade_cells", []),
                 "auto_healed_dates": getattr(self, "auto_healed_dates", []),
             },
             "portal_insights": self.portal_insights,
