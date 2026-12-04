@@ -84,6 +84,104 @@ EVENT_KEYWORDS = (
     "workshop", "seminar", "no show", "noshow", "cancelled", "canceled", "postponed", "absent",
 )
 
+# Deep Comment Intention Rules (checked in priority order)
+INTENTION_RULES: list[tuple[str, tuple[str, ...], str]] = [
+    (
+        "Hardware / Kit Bottleneck",
+        (
+            "battery", "batteries", "sensor", "motor", "wire", "wiring", "jumper", "arduino",
+            "kit", "kits", "component", "components", "broken", "damaged", "faulty", "defective",
+            "not working", "missing", "shortage", "insufficient", "loose connection", "breadboard",
+            "led", "buzzer", "switch", "servo", "wheel", "chassis", "glue", "tool", "tools",
+        ),
+        "Ops Alert: Check & replenish spares/batteries before next lab",
+    ),
+    (
+        "Time / Pacing Crunch",
+        (
+            "time", "short period", "less time", "insufficient time", "rushed", "incomplete",
+            "could not finish", "couldn't finish", "not completed", "pending", "took long",
+            "lengthy", "extended", "next class", "two periods", "2 periods", "slow", "delay",
+        ),
+        "Pacing Tip: Split into 2 sessions or pre-assemble base parts",
+    ),
+    (
+        "Concept Difficulty",
+        (
+            "difficult", "difficulty", "hard", "complex", "confused", "confusion", "struggled",
+            "trouble", "coding", "code", "syntax", "logic", "program", "programming", "circuit",
+            "extra explanation", "repeat", "not clear", "unable to understand", "challenging",
+        ),
+        "Pedagogy Tip: Add 5-min visual demo & circuit walkthrough first",
+    ),
+    (
+        "Infrastructure / Lab Issue",
+        (
+            "projector", "screen", "smartboard", "smart board", "wifi", "wi-fi", "internet",
+            "network", "power", "electricity", "current", "laptop", "laptops", "computer",
+            "system", "software", "app", "bluetooth", "charge", "charging", "space", "table",
+        ),
+        "Lab Readiness: Keep offline slides/apk ready & verify charging",
+    ),
+    (
+        "Schedule Disruption",
+        HOLIDAY_KEYWORDS + EXAM_KEYWORDS + EVENT_KEYWORDS,
+        "Schedule Recovery: Plan catch-up slot to protect YTD completion",
+    ),
+    (
+        "High Engagement Win",
+        (
+            "excited", "enthusiastic", "curious", "curiosity", "loved", "enjoyed", "amazing",
+            "excellent", "awesome", "innovative", "creative", "teamwork", "team work",
+            "collaborat", "own model", "prototype", "asked questions", "more time", "showcase",
+            "ptm", "impressed", "active", "actively", "brilliant", "outstanding", "happy",
+        ),
+        "PTM Star: Highlight student prototypes in parent showcase",
+    ),
+]
+
+
+def classify_comment_intention(
+    pos_text: str,
+    neg_text: str,
+    status_label: str = "Conducted",
+    reason_category: str = "",
+) -> tuple[str, str]:
+    """
+    Analyzes Positive & Negative teacher comments to extract the real underlying
+    operational/pedagogical intention and an actionable execution signal.
+    Returns (intention_category, execution_signal).
+    """
+    p = "" if not pos_text or pos_text.lower() == "nan" else pos_text.strip()
+    n = "" if not neg_text or neg_text.lower() == "nan" else neg_text.strip()
+    combined = f"{n} {p}".strip().lower()
+
+    if status_label in {"No-Show", "Holiday / Exam Block"}:
+        if any(k in combined for k in HOLIDAY_KEYWORDS):
+            return "Schedule Disruption", "Holiday / Break: No makeup needed if in academic calendar"
+        if any(k in combined for k in EXAM_KEYWORDS):
+            return "Schedule Disruption", "Exam Block: Schedule catch-up activity post-exams"
+        if any(k in combined for k in EVENT_KEYWORDS):
+            return "Schedule Disruption", "School Event: Reschedule missed section next week"
+        return "Schedule Disruption", f"No-Show ({reason_category or 'Unfilled'}): Confirm with school coordinator"
+
+    # Prioritize negative/concern text first so operational blockers are never masked by polite positives
+    neg_low = n.lower()
+    if neg_low and neg_low not in {"nil", "none", "no", "-", "na", "n/a", "nothing"}:
+        for category, keywords, signal in INTENTION_RULES[:5]:
+            if any(k in neg_low for k in keywords):
+                return category, signal
+
+    if combined:
+        for category, keywords, signal in INTENTION_RULES:
+            if any(k in combined for k in keywords):
+                return category, signal
+
+    if p and p.lower() not in {"nil", "none", "-", "na", "n/a"}:
+        return "Smooth Execution", "Delivered smoothly as planned"
+
+    return "No Remarks Logged", "Encourage teacher to log 1-line execution reflection"
+
 
 def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
     """
@@ -108,6 +206,7 @@ def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
             except Exception:
                 return pd.NaT
         return pd.NaT
+
     text = str(value).replace("\u00A0", " ").strip().strip("'\".,;:")
     if not text or text.lower() in {"nan", "nat", "none", "tbd", "na", "n/a", "-"}:
         return pd.NaT
@@ -116,9 +215,6 @@ def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
     text_no_time = re.sub(r"\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?$", "", text, flags=re.I).strip()
 
     # 1. Compact digit patterns with missing slashes:
-    #    - DDMMYYYY -> "05102026"
-    #    - D/MMYYYY or DD/MMYYYY -> "5/102026", "05/102026"
-    #    - DDMM/YYYY -> "0510/2026"
     m_compact = re.fullmatch(r"(\d{1,2})[/.\-\s]?(\d{2})[/.\-\s]?(\d{4})", text_no_time)
     if m_compact:
         d, m, y = int(m_compact.group(1)), int(m_compact.group(2)), int(m_compact.group(3))
@@ -128,7 +224,6 @@ def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
             pass
 
     # 2. Separated numeric dates with '/', '-', '.', or spaces (supports 2-digit or 4-digit year):
-    #    e.g. "5/10/26", "05.10.2026", "05//10/2026", "2026-10-05"
     m_sep = re.fullmatch(r"(\d{1,4})[/.\-\s]+(\d{1,2})[/.\-\s]+(\d{1,4})", text_no_time)
     if m_sep:
         p1, p2, p3 = int(m_sep.group(1)), int(m_sep.group(2)), int(m_sep.group(3))
@@ -200,19 +295,17 @@ def normalize_grade_label(value: Any) -> str:
     Convert any grade representation ('3', 'Grade 3', 'Class IV', 'Std 5', '3rd', 'IIII')
     into canonical Roman numerals ('I'..'X'). Returns '' if not a valid grade 1-10.
     """
-    if value is None or (isinstance(value, float) and pd.isna(value)):
+    if value is None or pd.isna(value):
         return ""
     raw = re.sub(r"\s+", " ", str(value).replace("\u00A0", " ")).strip().upper()
     if not raw or raw == "NAN":
         return ""
 
-    # Strip common prefixes like Grade, Class, Std, Gr, Cl, Year
     stripped = re.sub(
         r"^(?:GRADE|GRAD|GRD|GR|CLASS|CLAS|CLS|CL|STANDARD|STD|YEAR|YR)\s*[-_.:#]?\s*",
         "",
         raw,
     ).strip()
-    # Strip trailing section letters if someone wrote "3-A" or "IV-B"
     stripped_no_sec = re.sub(r"\s*[-_]\s*[A-Z]$", "", stripped).strip()
 
     for candidate in (stripped, stripped_no_sec):
@@ -237,13 +330,11 @@ def find_feedback_sheet_name(xl: pd.ExcelFile, preferred: str = "Feedback") -> s
     if preferred in sheet_names:
         return preferred
 
-    # 1. Case/space-insensitive match or known synonym
     for s in sheet_names:
         cleaned = re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
         if cleaned == preferred.lower() or cleaned in FEEDBACK_SYNONYMS:
             return s
 
-    # 2. Content-signature fallback: look for a sheet containing 'Date' + 'Class' columns
     for s in sheet_names:
         if normalize_grade_label(s):
             continue
@@ -488,6 +579,7 @@ class SteamDataAnalyzer:
         self._academic_months: list[tuple[int, int, str]] = []
 
         self._feedback: pd.DataFrame | None = None
+        self._prepared_df: pd.DataFrame | None = None
         self._conducted: pd.DataFrame | None = None
         self._ytd_conducted: pd.DataFrame | None = None
         self._no_shows: pd.DataFrame | None = None
@@ -499,6 +591,7 @@ class SteamDataAnalyzer:
         self.invalid_date_details: list[str] = []
         self.auto_healed_dates: list[str] = []
         self.portal_insights: dict[str, Any] = {}
+        self._all_holiday_blocks: list[dict[str, Any]] = []
 
     def _parse_config_date(self, value: str, label: str) -> pd.Timestamp | None:
         if not value:
@@ -580,7 +673,6 @@ class SteamDataAnalyzer:
         df = self._feedback.copy()
         df.columns = [str(c).strip() for c in df.columns]
 
-        # Accept 'Class' or 'Grade' column header seamlessly
         class_col = _find_column(df, "Class", "Grade", "CLASS", "GRADE")
         if class_col is None:
             raise KeyError("Feedback sheet must contain a 'Class' (or 'Grade') column.")
@@ -588,7 +680,6 @@ class SteamDataAnalyzer:
             df = df.rename(columns={class_col: "Class"})
         df["Class"] = df["Class"].apply(_normalize_grade)
 
-        # Feedback sheet may use the new "Sub Module" header or the older "Sub Domain" header.
         sub_module_col = _find_column(df, "Sub Module", "Sub Domain")
         if sub_module_col is None:
             raise KeyError(
@@ -598,7 +689,6 @@ class SteamDataAnalyzer:
             df = df.rename(columns={sub_module_col: "Sub Module"})
         df["Sub Module"] = df["Sub Module"].apply(_normalize_sub_module)
 
-        # Canonicalize activity-level "Module" column via keyword matching
         self.has_feedback_module_col = "Module" in df.columns
         if self.has_feedback_module_col:
             df["Module"] = df["Module"].apply(lambda m: _canonicalize_module_name(m, MODULE_COLOR_MAP))
@@ -614,6 +704,7 @@ class SteamDataAnalyzer:
         raw_dates = df["Date"].copy()
         parsed_dates: list[pd.Timestamp | pd.NaT] = []
         holiday_blocks: list[dict[str, Any]] = []
+        self._all_holiday_blocks = []
         is_holiday_range_row: list[bool] = []
 
         self.auto_healed_dates = []
@@ -627,19 +718,35 @@ class SteamDataAnalyzer:
             act_txt = str(df.loc[idx, "Activity Performed"]).strip() if "Activity Performed" in df.columns and pd.notna(df.loc[idx, "Activity Performed"]) else ""
             combined_txt = " | ".join(p for p in (pos_txt, neg_txt, act_txt) if p and p.lower() != "nan")
 
-            # Check if teacher entered a multi-day From Date - To Date holiday/exam range
             date_rng = parse_date_range(raw_val)
             if date_rng is not None:
                 rng_start, rng_end = date_rng
                 parsed_dates.append(pd.NaT)
                 is_holiday_range_row.append(True)
+                cat_lbl = _classify_reason_label(combined_txt, is_blank_row=False)
+                intent_cat, exec_sig = classify_comment_intention(
+                    pos_txt, neg_txt, status_label="Holiday / Exam Block", reason_category=cat_lbl
+                )
+                blk_item = {
+                    "row": int(idx) + 2,
+                    "date_range": f"{rng_start.strftime('%d/%m/%Y')} – {rng_end.strftime('%d/%m/%Y')}",
+                    "days": int((rng_end - rng_start).days) + 1,
+                    "category": cat_lbl,
+                    "note": combined_txt or "Long Holiday / Exam Block",
+                    "grade": str(df.loc[idx, "Class"]) if str(df.loc[idx, "Class"]).strip() else "All",
+                    "pos_text": pos_txt if pos_txt.lower() != "nan" else "",
+                    "neg_text": neg_txt if neg_txt.lower() != "nan" else "",
+                    "intention": intent_cat,
+                    "signal": exec_sig,
+                }
+                self._all_holiday_blocks.append(blk_item)
                 if rng_end >= self._report_start and rng_start <= self._report_end:
                     holiday_blocks.append({
-                        "row": int(idx) + 2,
-                        "date_range": f"{rng_start.strftime('%d/%m/%Y')} – {rng_end.strftime('%d/%m/%Y')}",
-                        "days": int((rng_end - rng_start).days) + 1,
-                        "category": _classify_reason_label(combined_txt, is_blank_row=False),
-                        "note": combined_txt or "Long Holiday / Exam Block",
+                        "Row": blk_item["row"],
+                        "Date Range": blk_item["date_range"],
+                        "Days": blk_item["days"],
+                        "Category": blk_item["category"],
+                        "Note": blk_item["note"],
                     })
                 continue
 
@@ -658,23 +765,36 @@ class SteamDataAnalyzer:
 
         df["Date"] = pd.Series(parsed_dates, index=df.index)
 
-        # Smart Conducted (1) vs. No-Show (0) classification per row
         resolved_status: list[int | None] = []
         row_reasons: list[str] = []
+        row_intentions: list[str] = []
+        row_signals: list[str] = []
+        pos_clean_list: list[str] = []
+        neg_clean_list: list[str] = []
         inferred_status_notes: list[str] = []
 
         for pos_i, idx in enumerate(df.index):
+            pos_txt = str(df.loc[idx, pos_col]).strip() if pos_col and pd.notna(df.loc[idx, pos_col]) else ""
+            neg_txt = str(df.loc[idx, neg_col]).strip() if neg_col and pd.notna(df.loc[idx, neg_col]) else ""
+            if pos_txt.lower() == "nan":
+                pos_txt = ""
+            if neg_txt.lower() == "nan":
+                neg_txt = ""
+            pos_clean_list.append(pos_txt)
+            neg_clean_list.append(neg_txt)
+
             if is_holiday_range_row[pos_i]:
                 resolved_status.append(None)
                 row_reasons.append("Holiday / Exam Range")
+                ic, es = classify_comment_intention(pos_txt, neg_txt, status_label="Holiday / Exam Block")
+                row_intentions.append(ic)
+                row_signals.append(es)
                 continue
 
             row_dt = df.loc[idx, "Date"]
             raw_cond = df.loc[idx, cond_col]
             cond_str = "" if pd.isna(raw_cond) else str(raw_cond).strip().upper()
 
-            pos_txt = str(df.loc[idx, pos_col]).strip() if pos_col and pd.notna(df.loc[idx, pos_col]) else ""
-            neg_txt = str(df.loc[idx, neg_col]).strip() if neg_col and pd.notna(df.loc[idx, neg_col]) else ""
             act_txt = str(df.loc[idx, "Activity Performed"]).strip() if "Activity Performed" in df.columns and pd.notna(df.loc[idx, "Activity Performed"]) else ""
             sub_txt = str(df.loc[idx, "Sub Module"]).strip()
             cls_txt = str(df.loc[idx, "Class"]).strip()
@@ -688,12 +808,19 @@ class SteamDataAnalyzer:
             if cond_str in {"1", "1.0", "YES", "Y", "TRUE", "CONDUCTED", "DONE"}:
                 resolved_status.append(1)
                 row_reasons.append("Conducted")
+                ic, es = classify_comment_intention(pos_txt, neg_txt, status_label="Conducted")
+                row_intentions.append(ic)
+                row_signals.append(es)
                 continue
 
             # 2. Explicit No-Show (0 / NO / N)
             if cond_str in {"0", "0.0", "NO", "N", "FALSE", "NO SHOW", "NOSHOW", "CANCELLED"}:
+                r_lbl = _classify_reason_label(combined_txt, is_blank_row=is_blank_payload)
                 resolved_status.append(0)
-                row_reasons.append(_classify_reason_label(combined_txt, is_blank_row=is_blank_payload))
+                row_reasons.append(r_lbl)
+                ic, es = classify_comment_intention(pos_txt, neg_txt, status_label="No-Show", reason_category=r_lbl)
+                row_intentions.append(ic)
+                row_signals.append(es)
                 continue
 
             # 3. Blank 'Class Conducted' cell: infer safely only if Date is on or before Report End Date
@@ -705,6 +832,9 @@ class SteamDataAnalyzer:
                     reason_lbl = _classify_reason_label(combined_txt, is_blank_row=is_blank_payload)
                     resolved_status.append(0)
                     row_reasons.append(reason_lbl)
+                    ic, es = classify_comment_intention(pos_txt, neg_txt, status_label="No-Show", reason_category=reason_lbl)
+                    row_intentions.append(ic)
+                    row_signals.append(es)
                     if self._report_start <= row_dt <= self._report_end:
                         inferred_status_notes.append(
                             f"Row {int(idx) + 2} ({row_dt.strftime('%d/%m/%Y')}{f', Grade {cls_txt}' if cls_txt else ''}) → No-Show ({reason_lbl})"
@@ -712,6 +842,9 @@ class SteamDataAnalyzer:
                 elif (act_txt and act_txt.lower() != "nan") and (sub_txt or has_students):
                     resolved_status.append(1)
                     row_reasons.append("Conducted (Auto-inferred)")
+                    ic, es = classify_comment_intention(pos_txt, neg_txt, status_label="Conducted")
+                    row_intentions.append(ic)
+                    row_signals.append(es)
                     if self._report_start <= row_dt <= self._report_end:
                         inferred_status_notes.append(
                             f"Row {int(idx) + 2} ({row_dt.strftime('%d/%m/%Y')}{f', Grade {cls_txt}' if cls_txt else ''}) → Conducted (activity & students logged)"
@@ -719,13 +852,21 @@ class SteamDataAnalyzer:
                 else:
                     resolved_status.append(None)
                     row_reasons.append("Unscheduled / Incomplete")
+                    row_intentions.append("Unscheduled")
+                    row_signals.append("")
             else:
-                # Future placeholder row or missing date
                 resolved_status.append(None)
                 row_reasons.append("Future / Unscheduled")
+                row_intentions.append("Future")
+                row_signals.append("")
 
         df["_resolved_conducted"] = pd.Series(resolved_status, index=df.index)
         df["_row_reason"] = pd.Series(row_reasons, index=df.index)
+        df["_comment_intention"] = pd.Series(row_intentions, index=df.index)
+        df["_execution_signal"] = pd.Series(row_signals, index=df.index)
+        df["_pos_clean"] = pd.Series(pos_clean_list, index=df.index)
+        df["_neg_clean"] = pd.Series(neg_clean_list, index=df.index)
+        self._prepared_df = df
 
         conducted_flag = df["_resolved_conducted"] == 1
 
@@ -750,13 +891,15 @@ class SteamDataAnalyzer:
         # ── Build Web-Portal-Only Insights (Never printed in PDF) ──
         month_all = self._apply_date_filter(df[df["Date"].notna()].copy())
         no_show_reason_counts = Counter(self._no_shows["_row_reason"].tolist()) if not self._no_shows.empty else Counter()
+        intention_counts = Counter(
+            ic for ic in month_all["_comment_intention"].tolist()
+            if ic and ic not in {"No Remarks Logged", "Future", "Unscheduled"}
+        )
 
         no_show_records: list[dict[str, str]] = []
         if not self._no_shows.empty:
             for r_idx, r in self._no_shows.iterrows():
-                p_txt = str(r[pos_col]).strip() if pos_col and pd.notna(r[pos_col]) else ""
-                n_txt = str(r[neg_col]).strip() if neg_col and pd.notna(r[neg_col]) else ""
-                note = " | ".join(x for x in (p_txt, n_txt) if x and x.lower() != "nan") or "No remarks entered"
+                note = " | ".join(x for x in (r["_pos_clean"], r["_neg_clean"]) if x) or "No remarks entered"
                 no_show_records.append({
                     "Row": str(int(r_idx) + 2),
                     "Date": r["Date"].strftime("%d/%m/%Y") if pd.notna(r["Date"]) else "—",
@@ -765,38 +908,57 @@ class SteamDataAnalyzer:
                     "Teacher Note": note,
                 })
 
+        intention_records: list[dict[str, str]] = []
         positive_highlights: list[dict[str, str]] = []
         negative_concerns: list[dict[str, str]] = []
+
         for r_idx, r in month_all.iterrows():
             dt_str = r["Date"].strftime("%d/%m/%Y") if pd.notna(r["Date"]) else "—"
             grd_str = str(r["Class"]) if str(r["Class"]).strip() else "—"
             act_str = str(r["Activity Performed"]).strip() if "Activity Performed" in r and pd.notna(r["Activity Performed"]) else "—"
+            p_val = str(r["_pos_clean"]).strip()
+            n_val = str(r["_neg_clean"]).strip()
+            ic_val = str(r["_comment_intention"])
+            sig_val = str(r["_execution_signal"])
 
-            if pos_col and pd.notna(r[pos_col]):
-                p_val = str(r[pos_col]).strip()
-                if p_val and p_val.lower() not in {"nan", "none", "nil", "-", "na", "n/a", "good", "ok", "yes"}:
-                    if not any(k in p_val.lower() for k in HOLIDAY_KEYWORDS + EXAM_KEYWORDS):
-                        positive_highlights.append({
-                            "Row": str(int(r_idx) + 2),
-                            "Date": dt_str,
-                            "Grade": grd_str,
-                            "Activity": act_str,
-                            "Positive Feedback": p_val,
-                        })
+            if p_val or n_val:
+                intention_records.append({
+                    "Row": str(int(r_idx) + 2),
+                    "Date": dt_str,
+                    "Grade": grd_str,
+                    "Activity": act_str,
+                    "Detected Intention": ic_val,
+                    "Recommended Action": sig_val,
+                    "Positive Comment": p_val or "—",
+                    "Negative / Concern": n_val or "—",
+                })
 
-            if neg_col and pd.notna(r[neg_col]):
-                n_val = str(r[neg_col]).strip()
-                if n_val and n_val.lower() not in {"nan", "none", "nil", "-", "na", "n/a", "no", "nothing"}:
-                    negative_concerns.append({
+            if p_val and p_val.lower() not in {"none", "nil", "-", "na", "n/a", "good", "ok", "yes"}:
+                if not any(k in p_val.lower() for k in HOLIDAY_KEYWORDS + EXAM_KEYWORDS):
+                    positive_highlights.append({
                         "Row": str(int(r_idx) + 2),
                         "Date": dt_str,
                         "Grade": grd_str,
                         "Activity": act_str,
-                        "Negative Feedback / Concern": n_val,
+                        "Intention": ic_val,
+                        "Positive Feedback": p_val,
                     })
+
+            if n_val and n_val.lower() not in {"none", "nil", "-", "na", "n/a", "no", "nothing"}:
+                negative_concerns.append({
+                    "Row": str(int(r_idx) + 2),
+                    "Date": dt_str,
+                    "Grade": grd_str,
+                    "Activity": act_str,
+                    "Detected Issue": ic_val,
+                    "Action Needed": sig_val,
+                    "Negative Feedback": n_val,
+                })
 
         self.portal_insights = {
             "no_show_reason_counts": dict(no_show_reason_counts),
+            "intention_counts": dict(intention_counts),
+            "intention_records": intention_records,
             "no_show_records": no_show_records,
             "holiday_blocks": holiday_blocks,
             "positive_highlights": positive_highlights,
@@ -804,11 +966,100 @@ class SteamDataAnalyzer:
             "inferred_status_notes": inferred_status_notes,
         }
 
+    def build_sync_payload(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """
+        Prepares deduplicatable session records and grade curriculum records
+        for syncing to the Master Google Sheet (`db_sync.py`).
+        """
+        if self._prepared_df is None:
+            self.load()
+
+        df = self._prepared_df
+        session_records: list[dict[str, Any]] = []
+
+        for _, r in df.iterrows():
+            res_cond = r["_resolved_conducted"]
+            if pd.isna(res_cond) or pd.isna(r["Date"]):
+                continue
+
+            status_lbl = "Conducted" if int(res_cond) == 1 else "No-Show"
+            sec_val = str(r["Section"]).strip() if "Section" in r and pd.notna(r["Section"]) else ""
+            if sec_val.lower() == "nan":
+                sec_val = ""
+            time_val = str(r["Time"]).strip() if "Time" in r and pd.notna(r["Time"]) else ""
+            if time_val.lower() == "nan":
+                time_val = ""
+            act_val = str(r["Activity Performed"]).strip() if "Activity Performed" in r and pd.notna(r["Activity Performed"]) else ""
+            if act_val.lower() == "nan":
+                act_val = ""
+            mod_val = str(r["Module"]).strip() if "Module" in r and pd.notna(r["Module"]) else ""
+            if mod_val.lower() == "nan":
+                mod_val = ""
+            stu_raw = pd.to_numeric(r["Number of Students"], errors="coerce") if "Number of Students" in r else None
+            stu_val = int(stu_raw) if pd.notna(stu_raw) else 0
+
+            session_records.append({
+                "Date": r["Date"].strftime("%Y-%m-%d"),
+                "Grade": str(r["Class"]).strip(),
+                "Section": sec_val,
+                "Time": time_val,
+                "Status": status_lbl,
+                "Reason_Category": str(r["_row_reason"]),
+                "Students_Count": stu_val,
+                "Module": mod_val,
+                "Sub_Module": str(r["Sub Module"]).strip(),
+                "Activity_Performed": act_val,
+                "Positive_Feedback": str(r["_pos_clean"]).strip(),
+                "Negative_Feedback": str(r["_neg_clean"]).strip(),
+                "Comment_Intention": str(r["_comment_intention"]).strip(),
+                "Execution_Signal": str(r["_execution_signal"]).strip(),
+            })
+
+        # Also log multi-day Holiday / Exam blocks as single summary rows
+        for blk in self._all_holiday_blocks:
+            session_records.append({
+                "Date": blk["date_range"],
+                "Grade": blk["grade"],
+                "Section": "",
+                "Time": "",
+                "Status": "Holiday / Exam Block",
+                "Reason_Category": blk["category"],
+                "Students_Count": 0,
+                "Module": "",
+                "Sub_Module": "",
+                "Activity_Performed": blk["note"],
+                "Positive_Feedback": blk["pos_text"],
+                "Negative_Feedback": blk["neg_text"],
+                "Comment_Intention": blk["intention"],
+                "Execution_Signal": blk["signal"],
+            })
+
+        curriculum_records: list[dict[str, Any]] = []
+        for grade, lessons in self._grade_data.items():
+            for lesson in lessons:
+                sections = lesson.get("sections", {})
+                total_sec = len(sections)
+                done_sec = sum(
+                    1
+                    for st_val in sections.values()
+                    if (d := _parse_done_date(st_val)) is not None and pd.Timestamp(d) <= self._report_end
+                )
+                curriculum_records.append({
+                    "Grade": grade,
+                    "Module": lesson.get("module", ""),
+                    "Sub_Module": lesson.get("sub_domain", ""),
+                    "Lesson_Plan": lesson.get("lesson", ""),
+                    "Sections_Completed": done_sec,
+                    "Total_Sections": total_sec,
+                    "Is_Completed": done_sec > 0,
+                })
+
+        return session_records, curriculum_records
+
     def _parse_grade_sheets(self, xl: pd.ExcelFile | None = None) -> None:
         if xl is None:
             xl = pd.ExcelFile(self.excel_path)
 
-        # Map canonical Roman grades ('I'..'X') -> list of matching raw sheet names (e.g. 'Grade 3', '3', 'III')
         canonical_to_sheets: dict[str, list[str]] = defaultdict(list)
         for raw_sheet in xl.sheet_names:
             if str(raw_sheet) == self.feedback_sheet:
