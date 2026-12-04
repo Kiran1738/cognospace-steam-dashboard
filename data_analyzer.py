@@ -68,6 +68,22 @@ FEEDBACK_SYNONYMS = {
     "tracker", "activity log", "delivery log", "class log",
 }
 
+HOLIDAY_KEYWORDS = (
+    "holiday", "holidays", "vacation", "vacations", "break", "dussehra", "dasara",
+    "diwali", "deepavali", "pongal", "sankranti", "christmas", "eid", "puja", "pooja",
+    "festival", "summer break", "winter break", "term break", "leave", "closed", "bandh", "rain",
+)
+EXAM_KEYWORDS = (
+    "exam", "exams", "examination", "test", "tests", "assessment", "midterm", "mid-term",
+    "mid term", "unit test", "periodic test", "sa1", "sa2", "fa1", "fa2", "half yearly",
+    "annual exam", "revision", "pre-board", "preboard", "olympiad",
+)
+EVENT_KEYWORDS = (
+    "event", "assembly", "annual day", "sports day", "ptm", "parent teacher", "exhibition",
+    "competition", "function", "celebration", "field trip", "picnic", "rehearsal", "practice",
+    "workshop", "seminar", "no show", "noshow", "cancelled", "canceled", "postponed", "absent",
+)
+
 
 def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
     """
@@ -132,6 +148,50 @@ def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
         return parsed.normalize()
 
     return pd.NaT
+
+
+def parse_date_range(value: Any) -> tuple[pd.Timestamp, pd.Timestamp] | None:
+    """
+    Detects 'From Date - To Date' strings entered by teachers for long holidays or exams
+    (e.g., '10/10/2026 - 20/10/2026', '12/11/2026 to 15/11/2026', '01.10.26 – 05.10.26').
+    Returns (start_ts, end_ts) if valid, else None.
+    """
+    if value is None or isinstance(value, (datetime, pd.Timestamp, int, float)):
+        return None
+    text = str(value).replace("\u00A0", " ").strip()
+    if not text:
+        return None
+
+    m = re.fullmatch(
+        r"(.+?)\s*(?:-|–|—|\bto\b|\btill\b|\buntil\b|\bthrough\b)\s*(.+)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if not m:
+        return None
+
+    left_raw, right_raw = m.group(1).strip(), m.group(2).strip()
+    if len(left_raw) < 4 or len(right_raw) < 4:
+        return None
+
+    start_ts = parse_flexible_date(left_raw)
+    end_ts = parse_flexible_date(right_raw)
+    if pd.notna(start_ts) and pd.notna(end_ts) and start_ts <= end_ts:
+        return start_ts, end_ts
+    return None
+
+
+def _classify_reason_label(combined_text: str, is_blank_row: bool) -> str:
+    low = combined_text.lower()
+    if any(k in low for k in HOLIDAY_KEYWORDS):
+        return "Holiday / Vacation"
+    if any(k in low for k in EXAM_KEYWORDS):
+        return "Exams / Assessment"
+    if any(k in low for k in EVENT_KEYWORDS):
+        return "School Event / Assembly"
+    if is_blank_row:
+        return "Blank Row (Date Only)"
+    return "Other / Unspecified"
 
 
 def normalize_grade_label(value: Any) -> str:
@@ -437,6 +497,7 @@ class SteamDataAnalyzer:
         self.invalid_date_count: int = 0
         self.invalid_date_details: list[str] = []
         self.auto_healed_dates: list[str] = []
+        self.portal_insights: dict[str, Any] = {}
 
     def _parse_config_date(self, value: str, label: str) -> pd.Timestamp | None:
         if not value:
@@ -526,27 +587,6 @@ class SteamDataAnalyzer:
             df = df.rename(columns={class_col: "Class"})
         df["Class"] = df["Class"].apply(_normalize_grade)
 
-        raw_dates = df["Date"].copy()
-        df["Date"] = raw_dates.map(parse_flexible_date)
-
-        # Record any string date typos that were automatically repaired
-        self.auto_healed_dates = []
-        for idx in df.index:
-            raw_val = raw_dates.loc[idx]
-            parsed_val = df.loc[idx, "Date"]
-            if isinstance(raw_val, str) and pd.notna(parsed_val):
-                raw_clean = raw_val.strip()
-                canonical_str = parsed_val.strftime("%d/%m/%Y")
-                if raw_clean and raw_clean != canonical_str and not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:\s+00:00:00)?", raw_clean):
-                    self.auto_healed_dates.append(f"Row {int(idx) + 2} (`{raw_clean}` → `{canonical_str}`)")
-
-        bad_mask = raw_dates.notna() & df["Date"].isna()
-        self.invalid_date_count = int(bad_mask.sum())
-        self.invalid_date_details = [
-            f"Row {int(idx) + 2} (`{str(raw_dates.loc[idx]).strip()}`)"
-            for idx in df.index[bad_mask]
-        ]
-
         # Feedback sheet may use the new "Sub Module" header or the older "Sub Domain" header.
         sub_module_col = _find_column(df, "Sub Module", "Sub Domain")
         if sub_module_col is None:
@@ -562,8 +602,131 @@ class SteamDataAnalyzer:
         if self.has_feedback_module_col:
             df["Module"] = df["Module"].apply(lambda m: _canonicalize_module_name(m, MODULE_COLOR_MAP))
 
+        pos_col = _find_column(df, "Positive Feedback and Comments", "Positive Feedback", "Comments", "Remarks")
+        neg_col = _find_column(df, "Negative Feedback and Comments", "Negative Feedback", "Concerns")
+        cond_col = _find_column(df, "Class Conducted (1=YES, 0=NO)", "Class Conducted", "Conducted")
+        if cond_col is None:
+            raise KeyError("Feedback sheet must contain a 'Class Conducted (1=YES, 0=NO)' column.")
+
         self._set_reporting_periods()
-        conducted_flag = df["Class Conducted (1=YES, 0=NO)"] == 1
+
+        raw_dates = df["Date"].copy()
+        parsed_dates: list[pd.Timestamp | pd.NaT] = []
+        holiday_blocks: list[dict[str, Any]] = []
+        is_holiday_range_row: list[bool] = []
+
+        self.auto_healed_dates = []
+        self.invalid_date_count = 0
+        self.invalid_date_details = []
+
+        for idx in df.index:
+            raw_val = raw_dates.loc[idx]
+            pos_txt = str(df.loc[idx, pos_col]).strip() if pos_col and pd.notna(df.loc[idx, pos_col]) else ""
+            neg_txt = str(df.loc[idx, neg_col]).strip() if neg_col and pd.notna(df.loc[idx, neg_col]) else ""
+            act_txt = str(df.loc[idx, "Activity Performed"]).strip() if "Activity Performed" in df.columns and pd.notna(df.loc[idx, "Activity Performed"]) else ""
+            combined_txt = " | ".join(p for p in (pos_txt, neg_txt, act_txt) if p and p.lower() != "nan")
+
+            # Check if teacher entered a multi-day From Date - To Date holiday/exam range
+            date_rng = parse_date_range(raw_val)
+            if date_rng is not None:
+                rng_start, rng_end = date_rng
+                parsed_dates.append(pd.NaT)
+                is_holiday_range_row.append(True)
+                if rng_end >= self._report_start and rng_start <= self._report_end:
+                    holiday_blocks.append({
+                        "row": int(idx) + 2,
+                        "date_range": f"{rng_start.strftime('%d/%m/%Y')} – {rng_end.strftime('%d/%m/%Y')}",
+                        "days": int((rng_end - rng_start).days) + 1,
+                        "category": _classify_reason_label(combined_txt, is_blank_row=False),
+                        "note": combined_txt or "Long Holiday / Exam Block",
+                    })
+                continue
+
+            is_holiday_range_row.append(False)
+            ts = parse_flexible_date(raw_val)
+            parsed_dates.append(ts)
+
+            if isinstance(raw_val, str) and pd.notna(ts):
+                raw_clean = raw_val.strip()
+                canonical_str = ts.strftime("%d/%m/%Y")
+                if raw_clean and raw_clean != canonical_str and not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:\s+00:00:00)?", raw_clean):
+                    self.auto_healed_dates.append(f"Row {int(idx) + 2} (`{raw_clean}` → `{canonical_str}`)")
+            elif pd.notna(raw_val) and str(raw_val).strip() and str(raw_val).strip().lower() != "nan" and pd.isna(ts):
+                self.invalid_date_count += 1
+                self.invalid_date_details.append(f"Row {int(idx) + 2} (`{str(raw_val).strip()}`)")
+
+        df["Date"] = pd.Series(parsed_dates, index=df.index)
+
+        # Smart Conducted (1) vs. No-Show (0) classification per row
+        resolved_status: list[int | None] = []
+        row_reasons: list[str] = []
+        inferred_status_notes: list[str] = []
+
+        for pos_i, idx in enumerate(df.index):
+            if is_holiday_range_row[pos_i]:
+                resolved_status.append(None)
+                row_reasons.append("Holiday / Exam Range")
+                continue
+
+            row_dt = df.loc[idx, "Date"]
+            raw_cond = df.loc[idx, cond_col]
+            cond_str = "" if pd.isna(raw_cond) else str(raw_cond).strip().upper()
+
+            pos_txt = str(df.loc[idx, pos_col]).strip() if pos_col and pd.notna(df.loc[idx, pos_col]) else ""
+            neg_txt = str(df.loc[idx, neg_col]).strip() if neg_col and pd.notna(df.loc[idx, neg_col]) else ""
+            act_txt = str(df.loc[idx, "Activity Performed"]).strip() if "Activity Performed" in df.columns and pd.notna(df.loc[idx, "Activity Performed"]) else ""
+            sub_txt = str(df.loc[idx, "Sub Module"]).strip()
+            cls_txt = str(df.loc[idx, "Class"]).strip()
+            students_val = pd.to_numeric(df.loc[idx, "Number of Students"], errors="coerce") if "Number of Students" in df.columns else 0
+            has_students = pd.notna(students_val) and float(students_val) > 0
+
+            combined_txt = " ".join(p for p in (pos_txt, neg_txt, act_txt) if p and p.lower() != "nan")
+            is_blank_payload = (not act_txt or act_txt.lower() == "nan") and not sub_txt and not has_students
+
+            # 1. Explicit Conducted (1 / YES / Y)
+            if cond_str in {"1", "1.0", "YES", "Y", "TRUE", "CONDUCTED", "DONE"}:
+                resolved_status.append(1)
+                row_reasons.append("Conducted")
+                continue
+
+            # 2. Explicit No-Show (0 / NO / N)
+            if cond_str in {"0", "0.0", "NO", "N", "FALSE", "NO SHOW", "NOSHOW", "CANCELLED"}:
+                resolved_status.append(0)
+                row_reasons.append(_classify_reason_label(combined_txt, is_blank_row=is_blank_payload))
+                continue
+
+            # 3. Blank 'Class Conducted' cell: infer safely only if Date is on or before Report End Date
+            if pd.notna(row_dt) and row_dt <= self._report_end:
+                low_comb = combined_txt.lower()
+                is_holiday_or_exam = any(k in low_comb for k in HOLIDAY_KEYWORDS + EXAM_KEYWORDS + EVENT_KEYWORDS)
+
+                if is_blank_payload or is_holiday_or_exam:
+                    reason_lbl = _classify_reason_label(combined_txt, is_blank_row=is_blank_payload)
+                    resolved_status.append(0)
+                    row_reasons.append(reason_lbl)
+                    if self._report_start <= row_dt <= self._report_end:
+                        inferred_status_notes.append(
+                            f"Row {int(idx) + 2} ({row_dt.strftime('%d/%m/%Y')}{f', Grade {cls_txt}' if cls_txt else ''}) → No-Show ({reason_lbl})"
+                        )
+                elif (act_txt and act_txt.lower() != "nan") and (sub_txt or has_students):
+                    resolved_status.append(1)
+                    row_reasons.append("Conducted (Auto-inferred)")
+                    if self._report_start <= row_dt <= self._report_end:
+                        inferred_status_notes.append(
+                            f"Row {int(idx) + 2} ({row_dt.strftime('%d/%m/%Y')}{f', Grade {cls_txt}' if cls_txt else ''}) → Conducted (activity & students logged)"
+                        )
+                else:
+                    resolved_status.append(None)
+                    row_reasons.append("Unscheduled / Incomplete")
+            else:
+                # Future placeholder row or missing date
+                resolved_status.append(None)
+                row_reasons.append("Future / Unscheduled")
+
+        df["_resolved_conducted"] = pd.Series(resolved_status, index=df.index)
+        df["_row_reason"] = pd.Series(row_reasons, index=df.index)
+
+        conducted_flag = df["_resolved_conducted"] == 1
 
         # Monthly dataset: strictly the configured reporting month/window.
         self._conducted = self._apply_date_filter(df[conducted_flag].copy())
@@ -579,9 +742,66 @@ class SteamDataAnalyzer:
         raw_ytd_activities = ytd[ytd["Sub Module"] != ""].copy()
         self._ytd_activities = _dedupe_activities(raw_ytd_activities)
 
-        # Monthly No-Shows (Class Conducted == 0 within the reporting month)
-        no_show_flag = df["Class Conducted (1=YES, 0=NO)"] == 0
+        # Monthly No-Shows (resolved == 0 within the reporting month)
+        no_show_flag = df["_resolved_conducted"] == 0
         self._no_shows = self._apply_date_filter(df[no_show_flag].copy())
+
+        # ── Build Web-Portal-Only Insights (Never printed in PDF) ──
+        month_all = self._apply_date_filter(df[df["Date"].notna()].copy())
+        no_show_reason_counts = Counter(self._no_shows["_row_reason"].tolist()) if not self._no_shows.empty else Counter()
+
+        no_show_records: list[dict[str, str]] = []
+        if not self._no_shows.empty:
+            for r_idx, r in self._no_shows.iterrows():
+                p_txt = str(r[pos_col]).strip() if pos_col and pd.notna(r[pos_col]) else ""
+                n_txt = str(r[neg_col]).strip() if neg_col and pd.notna(r[neg_col]) else ""
+                note = " | ".join(x for x in (p_txt, n_txt) if x and x.lower() != "nan") or "No remarks entered"
+                no_show_records.append({
+                    "Row": str(int(r_idx) + 2),
+                    "Date": r["Date"].strftime("%d/%m/%Y") if pd.notna(r["Date"]) else "—",
+                    "Grade": str(r["Class"]) if str(r["Class"]).strip() else "All / Unspecified",
+                    "Reason": str(r["_row_reason"]),
+                    "Teacher Note": note,
+                })
+
+        positive_highlights: list[dict[str, str]] = []
+        negative_concerns: list[dict[str, str]] = []
+        for r_idx, r in month_all.iterrows():
+            dt_str = r["Date"].strftime("%d/%m/%Y") if pd.notna(r["Date"]) else "—"
+            grd_str = str(r["Class"]) if str(r["Class"]).strip() else "—"
+            act_str = str(r["Activity Performed"]).strip() if "Activity Performed" in r and pd.notna(r["Activity Performed"]) else "—"
+
+            if pos_col and pd.notna(r[pos_col]):
+                p_val = str(r[pos_col]).strip()
+                if p_val and p_val.lower() not in {"nan", "none", "nil", "-", "na", "n/a", "good", "ok", "yes"}:
+                    if not any(k in p_val.lower() for k in HOLIDAY_KEYWORDS + EXAM_KEYWORDS):
+                        positive_highlights.append({
+                            "Row": str(int(r_idx) + 2),
+                            "Date": dt_str,
+                            "Grade": grd_str,
+                            "Activity": act_str,
+                            "Positive Feedback": p_val,
+                        })
+
+            if neg_col and pd.notna(r[neg_col]):
+                n_val = str(r[neg_col]).strip()
+                if n_val and n_val.lower() not in {"nan", "none", "nil", "-", "na", "n/a", "no", "nothing"}:
+                    negative_concerns.append({
+                        "Row": str(int(r_idx) + 2),
+                        "Date": dt_str,
+                        "Grade": grd_str,
+                        "Activity": act_str,
+                        "Negative Feedback / Concern": n_val,
+                    })
+
+        self.portal_insights = {
+            "no_show_reason_counts": dict(no_show_reason_counts),
+            "no_show_records": no_show_records,
+            "holiday_blocks": holiday_blocks,
+            "positive_highlights": positive_highlights,
+            "negative_concerns": negative_concerns,
+            "inferred_status_notes": inferred_status_notes,
+        }
 
     def _parse_grade_sheets(self, xl: pd.ExcelFile | None = None) -> None:
         if xl is None:
@@ -1047,6 +1267,7 @@ class SteamDataAnalyzer:
                 "invalid_date_details": getattr(self, "invalid_date_details", []),
                 "auto_healed_dates": getattr(self, "auto_healed_dates", []),
             },
+            "portal_insights": self.portal_insights,
             "monthly": {
                 "labels": academic_month_labels,
                 "activities": act_series,
