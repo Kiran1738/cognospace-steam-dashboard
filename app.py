@@ -146,6 +146,17 @@ st.markdown(
     .advisor-card strong {
         color: #0b2d52 !important;
     }
+    .draft-banner {
+        background: #fffbeb;
+        border: 1.5px dashed #f59e0b;
+        color: #92400e;
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-weight: 600;
+        font-size: 0.88rem;
+        margin-bottom: 8px;
+        text-align: center;
+    }
     .footer-box {
         text-align: center;
         padding: 1.2rem;
@@ -775,6 +786,9 @@ with tab_generate:
     st.markdown('<div class="step-badge">STEP 3 OF 3</div>', unsafe_allow_html=True)
 
     if st.button("🚀 Generate & Preview Monthly Report", type="primary", use_container_width=True):
+        # Reset verification sign-off whenever a fresh generation is triggered
+        st.session_state["confirm_report_accuracy"] = False
+
         missing_fields: list[str] = []
         if not school_name or not school_name.strip():
             missing_fields.append("**School Name**")
@@ -849,7 +863,32 @@ with tab_generate:
                         analyzer.load()
                         metrics = analyzer.compute_metrics()
 
-                        # Sync deduplicated data to Master Google Sheet (non-blocking)
+                        reporting_info = metrics.get("reporting", {})
+                        invalid_dates = reporting_info.get("invalid_date_count", 0)
+                        invalid_details = reporting_info.get("invalid_date_details", [])
+                        monthly_kpis = metrics.get("monthly_kpis", {})
+
+                        # ── GATE 1: Hard-Block on Unparseable Dates or Empty Reporting Month ──
+                        if invalid_dates > 0:
+                            st.session_state.pop("generated_report", None)
+                            detail_bullets = "\n".join(f"  - {item}" for item in invalid_details)
+                            st.error(
+                                f"🛑 **Report Blocked — {invalid_dates} Invalid Date Cell(s) Found in `Feedback`:**\n\n"
+                                f"To prevent sharing inaccurate numbers with the school, please fix these rows in your Excel file and re-upload:\n"
+                                f"{detail_bullets}"
+                            )
+                            st.stop()
+
+                        if monthly_kpis.get("total_sessions", 0) == 0 and monthly_kpis.get("total_no_shows", 0) == 0:
+                            st.session_state.pop("generated_report", None)
+                            st.error(
+                                f"🛑 **Report Blocked — No Sessions Found for {date_to.strftime('%B %Y')}:**\n\n"
+                                f"Zero conducted sessions or no-shows were found between **{date_from.strftime('%d/%m/%Y')}** and "
+                                f"**{date_to.strftime('%d/%m/%Y')}**. Please verify your Report Start/End Dates or check your Excel dates."
+                            )
+                            st.stop()
+
+                        # Sync deduplicated data to Master Google Sheet only after passing Gate 1
                         session_payload, curriculum_payload = analyzer.build_sync_payload()
                         sync_ok, sync_msg = sync_school_workbook(
                             school_name=school_name.strip(),
@@ -989,18 +1028,9 @@ with tab_generate:
                 f"were automatically corrected ({', '.join(auto_healed[:6])}{'...' if len(auto_healed) > 6 else ''})."
             )
 
-        invalid_dates = reporting_info.get("invalid_date_count", 0)
-        invalid_details = reporting_info.get("invalid_date_details", [])
-        if invalid_dates > 0:
-            detail_str = f" — specifically {', '.join(invalid_details)}" if invalid_details else ""
-            st.warning(
-                f"⚠️ **Data Check:** {invalid_dates} date cell(s) in your `Feedback` sheet could not "
-                f"be parsed{detail_str}. Those rows were excluded until fixed."
-            )
-
         st.success(
-            f"✅ Report ready for **{rep['school_name']} — {rep['report_month']} {rep['academic_year']}**! "
-            "Review the full preview below before downloading."
+            f"✅ Report preview generated for **{rep['school_name']} — {rep['report_month']} {rep['academic_year']}**! "
+            "Verify the numbers below before downloading."
         )
 
         if rep.get("sync_ok"):
@@ -1019,6 +1049,7 @@ with tab_generate:
 
         # ── Web-Portal-Only Intelligence Panel (Not included in PDF) ──
         insights = rep.get("portal_insights", {})
+        inferred_notes = insights.get("inferred_status_notes", []) if insights else []
         if insights:
             no_show_recs = insights.get("no_show_records", [])
             holiday_blks = insights.get("holiday_blocks", [])
@@ -1026,7 +1057,6 @@ with tab_generate:
             intent_counts = insights.get("intention_counts", {})
             pos_list = insights.get("positive_highlights", [])
             neg_list = insights.get("negative_concerns", [])
-            inferred_notes = insights.get("inferred_status_notes", [])
             reason_counts = insights.get("no_show_reason_counts", {})
 
             with st.expander(
@@ -1094,7 +1124,15 @@ with tab_generate:
                         else:
                             st.caption("No negative feedback or operational concerns logged this month.")
 
+        # ── GATE 3: Show Unverified Preview Banner Until Teacher Confirms ──
+        is_currently_verified = bool(st.session_state.get("confirm_report_accuracy", False))
         st.markdown("### 👁️ Full Report Preview")
+        if not is_currently_verified:
+            st.markdown(
+                '<div class="draft-banner">⚠️ REVIEW REQUIRED BEFORE SENDING — Please inspect the preview below and tick the confirmation box to unlock the PDF download.</div>',
+                unsafe_allow_html=True,
+            )
+
         if rep.get("p2_html"):
             prev_tab1, prev_tab2 = st.tabs([
                 "📄 Page 1 — Executive STEAM Dashboard",
@@ -1107,12 +1145,30 @@ with tab_generate:
         else:
             render_scaled_html_preview(rep["p1_html"], preview_height=820)
 
+        # ── GATE 2: Mandatory Teacher Sign-Off Before Unlocking Download ──
+        has_soft_alerts = bool(inferred_notes or auto_healed)
+        if has_soft_alerts:
+            st.warning(
+                "⚠️ **Action Required Before Downloading:** Some rows or dates in your sheet were auto-repaired "
+                "or inferred from blank cells (see details above). Please inspect the numbers in the preview carefully."
+            )
+            verified_ok = st.checkbox(
+                "✅ I have reviewed the auto-corrected dates/rows above and confirm these report numbers are accurate to share with the school.",
+                key="confirm_report_accuracy",
+            )
+        else:
+            verified_ok = st.checkbox(
+                "✅ I confirm the school name, logo, and monthly metrics in the preview above are accurate to share with the school.",
+                key="confirm_report_accuracy",
+            )
+
         st.download_button(
-            label="📥 Download Official PDF Report",
+            label="📥 Download Official PDF Report" if verified_ok else "🔒 Tick the Confirmation Box Above to Unlock PDF Download",
             data=rep["pdf_bytes"],
             file_name=rep["file_name"],
             mime="application/pdf",
             type="primary",
+            disabled=not verified_ok,
             use_container_width=True,
         )
 
@@ -1154,7 +1210,6 @@ with tab_advisor:
                 "to automatically populate historical session logs, comment intentions, and curriculum progress here."
             )
         else:
-            # High-Level Network Metrics
             total_schools_synced = master_sessions_df["School_Name"].nunique() if not master_sessions_df.empty else 0
             conducted_master = (
                 master_sessions_df[master_sessions_df["Status"] == "Conducted"]
@@ -1240,7 +1295,6 @@ with tab_advisor:
                         b3.metric("Avg. Class Size", avg_students if avg_students > 0 else "—")
                         b4.metric("Module / Sub-Module", f"{sub_mod_lbl}")
 
-                        # Extract real operational pitfalls & winning tips from past teacher comments
                         intent_series = act_rows["Comment_Intention"].astype(str).tolist()
                         pitfall_intents = [
                             ic for ic in intent_series
@@ -1409,7 +1463,7 @@ with tab_guide:
         ### 1. Check Your Excel File (`school_feedback.xlsx`)
         Before uploading, keep these four simple guidelines in mind:
 - **Tab Names:** Standard naming uses **`Feedback`** for your session log tab and Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) for grade curriculum tabs — and if someone writes `Grade 3`, `Class IV`, `3`, or `Session Log`, the portal recognizes and maps it automatically.
-- **Date Format:** Standard format is **`DD/MM/YYYY`** (for example: `05/10/2026`) — common typos like missing slashes (`05/102026`), dots (`05.10.2026`), or multi-day holiday ranges (`10/10/2026 - 20/10/2026`) are handled automatically.
+- **Date Format:** Standard format is **`DD/MM/YYYY`** (for example: `05/10/2026`) — common typos like missing slashes (`05/102026`), dots (`05.10.2026`), or multi-day holiday ranges (`10/10/2026 - 20/10/2026`) are handled automatically. Unparseable dates are blocked so inaccurate reports are never shared.
 - **Conducted vs. No-Show:** In the `Class Conducted (1=YES, 0=NO)` column, enter **`1`** for completed classes and **`0`** for No-Shows. If a scheduled date has a holiday, exam, or empty row, the portal classifies it safely using your row notes. Leave unscheduled future rows blank.
 - **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
 
@@ -1418,8 +1472,8 @@ with tab_guide:
 - Upload both your **School Feedback Excel File (`.xlsx`)** and your **School Logo (`.png` / `.jpg`)** — active grades and academic year start month are detected automatically.
 - Optionally upload grade-wise classroom photos for Page 2.
 
-        ### 3. Preview, Sync & Download
-- Click **Generate & Preview Monthly Report**, inspect the Portal Intelligence and full-page preview on screen, and click **Download Official PDF Report**.
+        ### 3. Preview, Verify & Download
+- Click **Generate & Preview Monthly Report**, inspect the Portal Intelligence and full-page preview on screen, tick the verification checkbox, and click **Download Official PDF Report**.
 - Use the **🎯 Activity Execution Advisor** tab anytime before class to view cross-school execution tips and pending curriculum priorities.
         """
     )
