@@ -4,6 +4,7 @@ import io
 import re
 import subprocess
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -22,6 +23,12 @@ from data_analyzer import (
     normalize_grade_label,
     parse_date_range,
     parse_flexible_date,
+)
+from db_sync import (
+    is_sync_configured,
+    load_master_curriculum,
+    load_master_sessions,
+    sync_school_workbook,
 )
 from generate_report import calculate_optimal_grid
 from image_utils import build_activity_gallery, path_to_data_uri
@@ -126,6 +133,17 @@ st.markdown(
         margin-bottom: 1rem;
     }
     .info-card strong {
+        color: #0b2d52 !important;
+    }
+    .advisor-card {
+        background-color: #f8fafc;
+        color: #1a2b3c !important;
+        border-left: 4px solid #f58220;
+        padding: 1rem 1.2rem;
+        border-radius: 8px;
+        margin-bottom: 0.9rem;
+    }
+    .advisor-card strong {
         color: #0b2d52 !important;
     }
     .footer-box {
@@ -292,7 +310,6 @@ def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str], li
     xl = pd.ExcelFile(io.BytesIO(excel_bytes))
     sheet_names = [str(s) for s in xl.sheet_names]
 
-    # 1. Auto-resolve Feedback sheet (handles typos, extra spaces, synonyms, or Sheet1 with Date+Class)
     resolved_fb = find_feedback_sheet_name(xl, "Feedback")
     if resolved_fb is None:
         errors.append(
@@ -301,7 +318,6 @@ def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str], li
     elif resolved_fb != "Feedback":
         auto_fixes.append(f"Session log tab **`{resolved_fb}`** → **`Feedback`**")
 
-    # 2. Auto-resolve grade tabs ('3', 'Grade 3', 'Class IV', 'Std 5', 'III', etc.)
     for raw_name in sheet_names:
         if resolved_fb and raw_name == resolved_fb:
             continue
@@ -314,7 +330,6 @@ def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str], li
                 if raw_name.strip() != canon_grade:
                     auto_fixes.append(f"Tab **`{raw_name}`** → **`{canon_grade}`**")
 
-    # 3. Inspect Class / Grade column inside the resolved Feedback sheet
     if resolved_fb is not None:
         df_fb = pd.read_excel(xl, sheet_name=resolved_fb)
         df_fb.columns = [str(c).strip() for c in df_fb.columns]
@@ -444,7 +459,6 @@ def validate_academic_year_match(
     else:
         ay_end = datetime.date(end_year, end_month + 1, 1) - datetime.timedelta(days=1)
 
-    # 1. Check Report Start & End Date pickers against selected Academic Year
     if not (ay_start <= date_from <= ay_end and ay_start <= date_to <= ay_end):
         errors.append(
             f"**Report Date Mismatch:** You selected Academic Year **{academic_year}** "
@@ -452,7 +466,6 @@ def validate_academic_year_match(
             f"but your Report Dates are **{date_from.strftime('%d/%m/%Y')}** to **{date_to.strftime('%d/%m/%Y')}**."
         )
 
-    # 2. Check dates inside the uploaded Feedback sheet against selected Academic Year
     if excel_bytes is not None:
         try:
             xl = pd.ExcelFile(io.BytesIO(excel_bytes))
@@ -520,7 +533,6 @@ def build_sample_excel_bytes() -> bytes:
         ])
         fb_sample.to_excel(writer, sheet_name="Feedback", index=False)
 
-        # Enforce DD/MM/YYYY formatting and Excel Date Data Validation on A2:A1000
         ws_fb = writer.sheets["Feedback"]
         for row_idx in range(2, 1001):
             ws_fb[f"A{row_idx}"].number_format = "DD/MM/YYYY"
@@ -579,8 +591,9 @@ st.markdown(
 )
 
 # ── Main Navigation Tabs ──
-tab_generate, tab_guide, tab_about = st.tabs([
+tab_generate, tab_advisor, tab_guide, tab_about = st.tabs([
     "📊 Generate Monthly Report",
+    "🎯 Activity Execution Advisor",
     "📖 Educator Guide & Sample Template",
     "🏢 About CognoSpace",
 ])
@@ -592,7 +605,6 @@ with tab_generate:
     st.markdown('<div class="step-badge">STEP 1 OF 3</div>', unsafe_allow_html=True)
     st.subheader("Enter School & Reporting Period Details")
 
-    # ── Restore saved values from URL if Wi-Fi/browser reloads ──
     qp = st.query_params
     default_school = qp.get("school", "")
     default_loc = qp.get("loc", "")
@@ -608,10 +620,8 @@ with tab_generate:
     except ValueError:
         default_to = datetime.date(2026, 10, 31)
 
-    # Expanded Academic Year dropdown list
-    ay_options = [f"{y}-{str(y + 1)[-2:]}" for y in range(2023, 2033)]  # 2023-24 to 2032-33
+    ay_options = [f"{y}-{str(y + 1)[-2:]}" for y in range(2023, 2033)]
 
-    # ── ROW 1: School Name | Academic Year | City / Location ──
     r1_c1, r1_c2, r1_c3 = st.columns(3)
     with r1_c1:
         school_name = st.text_input(
@@ -636,7 +646,6 @@ with tab_generate:
             help="Enter the city or town where the school campus is located.",
         )
 
-    # ── ROW 2: Report Start Date | Report End Date ──
     r2_c1, r2_c2 = st.columns(2)
     with r2_c1:
         date_from = st.date_input(
@@ -653,7 +662,6 @@ with tab_generate:
             help="Select the last day of the same reporting month (e.g., 31/10/2026). YTD totals from the start of the academic year are calculated automatically.",
         )
 
-    # ── Auto-save entered fields into the URL ──
     st.query_params.update({
         "school": school_name,
         "loc": school_location,
@@ -697,11 +705,9 @@ with tab_generate:
             help="Required: Upload the official school logo to display on the dashboard header.",
         )
 
-    # ── Auto-detect Academic Year Start Month from uploaded Excel ──
     excel_bytes_val = uploaded_excel.getvalue() if uploaded_excel is not None else None
     academic_year_start_month, start_month_desc = detect_academic_year_start_month(excel_bytes_val)
 
-    # ── Live Date & Academic Year Validation ──
     is_multi_month = (date_from.year != date_to.year) or (date_from.month != date_to.month)
     if date_from > date_to:
         st.error("⚠️ **Invalid Date Range:** **Report Start Date** cannot be later than **Report End Date**.")
@@ -769,7 +775,6 @@ with tab_generate:
     st.markdown('<div class="step-badge">STEP 3 OF 3</div>', unsafe_allow_html=True)
 
     if st.button("🚀 Generate & Preview Monthly Report", type="primary", use_container_width=True):
-        # ── Strict Pre-Generation Check for All Required Fields ──
         missing_fields: list[str] = []
         if not school_name or not school_name.strip():
             missing_fields.append("**School Name**")
@@ -819,7 +824,7 @@ with tab_generate:
             st.session_state.pop("generated_report", None)
             st.error("⚠️ No active grades (`I`–`X` or `1`–`10`) were found in your uploaded Excel workbook.")
         else:
-            with st.spinner("Validating Excel data, building charts, and rendering your report preview..."):
+            with st.spinner("Validating Excel data, syncing to Google Sheets, and rendering your report preview..."):
                 try:
                     with tempfile.TemporaryDirectory() as tmp_dir:
                         tmp_path = Path(tmp_dir)
@@ -844,10 +849,19 @@ with tab_generate:
                         analyzer.load()
                         metrics = analyzer.compute_metrics()
 
+                        # Sync deduplicated data to Master Google Sheet (non-blocking)
+                        session_payload, curriculum_payload = analyzer.build_sync_payload()
+                        sync_ok, sync_msg = sync_school_workbook(
+                            school_name=school_name.strip(),
+                            school_location=school_location.strip(),
+                            academic_year=academic_year,
+                            session_records=session_payload,
+                            curriculum_records=curriculum_payload,
+                        )
+
                         report_month = date_to.strftime("%B")
                         charts = build_all_charts(metrics, report_month)
 
-                        # Encode the mandatory uploaded School Logo
                         b64_logo = base64.b64encode(uploaded_school_logo.getvalue()).decode()
                         mime_logo = uploaded_school_logo.type or "image/png"
                         school_logo_uri = f"data:{mime_logo};base64,{b64_logo}"
@@ -951,6 +965,8 @@ with tab_generate:
                                 "cumulative_kpis": metrics["cumulative_kpis"],
                                 "reporting": metrics.get("reporting", {}),
                                 "portal_insights": metrics.get("portal_insights", {}),
+                                "sync_ok": sync_ok,
+                                "sync_msg": sync_msg,
                             }
                 except KeyError as ke:
                     st.session_state.pop("generated_report", None)
@@ -987,7 +1003,11 @@ with tab_generate:
             "Review the full preview below before downloading."
         )
 
-        # Live On-Screen KPI Summary
+        if rep.get("sync_ok"):
+            st.caption(f"☁️ **Master Database:** {rep.get('sync_msg', '')}")
+        elif is_sync_configured() and rep.get("sync_msg"):
+            st.warning(f"☁️ **Master Database Sync Notice:** {rep['sync_msg']}")
+
         mk = rep["monthly_kpis"]
         ck = rep["cumulative_kpis"]
         k1, k2, k3, k4, k5 = st.columns(5)
@@ -1002,15 +1022,17 @@ with tab_generate:
         if insights:
             no_show_recs = insights.get("no_show_records", [])
             holiday_blks = insights.get("holiday_blocks", [])
+            intent_recs = insights.get("intention_records", [])
+            intent_counts = insights.get("intention_counts", {})
             pos_list = insights.get("positive_highlights", [])
             neg_list = insights.get("negative_concerns", [])
             inferred_notes = insights.get("inferred_status_notes", [])
             reason_counts = insights.get("no_show_reason_counts", {})
 
             with st.expander(
-                f"🧠 Portal Audit (Internal View Only — Not Printed in PDF): "
-                f"{len(no_show_recs)} No-Show(s) · {len(holiday_blks)} Holiday/Exam Block(s) · "
-                f"{len(pos_list)} Positive · {len(neg_list)} Concern(s)",
+                f"🧠 Portal Intelligence (Internal View Only — Not Printed in PDF): "
+                f"{len(intent_recs)} Analyzed Comment(s) · {len(no_show_recs)} No-Show(s) · "
+                f"{len(holiday_blks)} Holiday/Exam Block(s) · {len(neg_list)} Concern(s)",
                 expanded=bool(neg_list or holiday_blks or inferred_notes),
             ):
                 if inferred_notes:
@@ -1020,13 +1042,24 @@ with tab_generate:
                         + (" ..." if len(inferred_notes) > 8 else "")
                     )
 
-                ins_tab1, ins_tab2, ins_tab3 = st.tabs([
+                ins_tab1, ins_tab2, ins_tab3, ins_tab4 = st.tabs([
+                    f"🎯 Comment Intentions & Signals ({len(intent_recs)})",
                     f"🚫 No-Show Breakdown ({len(no_show_recs)})",
                     f"🗓️ Holiday & Exam Blocks ({len(holiday_blks)})",
-                    f"💬 Classroom Feedback Pulse ({len(pos_list) + len(neg_list)})",
+                    f"💬 Positive vs. Negative Split ({len(pos_list) + len(neg_list)})",
                 ])
 
                 with ins_tab1:
+                    if intent_counts:
+                        ic_cols = st.columns(min(4, len(intent_counts)))
+                        for idx, (ic_lbl, ic_cnt) in enumerate(sorted(intent_counts.items(), key=lambda x: -x[1])):
+                            ic_cols[idx % len(ic_cols)].metric(ic_lbl, ic_cnt)
+                    if intent_recs:
+                        st.dataframe(pd.DataFrame(intent_recs), use_container_width=True, hide_index=True)
+                    else:
+                        st.caption("No feedback comments entered for this reporting month.")
+
+                with ins_tab2:
                     if reason_counts:
                         rc_cols = st.columns(min(4, len(reason_counts)))
                         for idx, (r_label, r_cnt) in enumerate(sorted(reason_counts.items(), key=lambda x: -x[1])):
@@ -1036,7 +1069,7 @@ with tab_generate:
                     else:
                         st.caption("Zero No-Shows recorded for this reporting month.")
 
-                with ins_tab2:
+                with ins_tab3:
                     if holiday_blks:
                         st.caption(
                             "Multi-day `From Date – To Date` holiday/exam ranges are tracked here so they never "
@@ -1046,7 +1079,7 @@ with tab_generate:
                     else:
                         st.caption("No multi-day holiday or exam date ranges detected in this reporting period.")
 
-                with ins_tab3:
+                with ins_tab4:
                     fb_col1, fb_col2 = st.columns(2)
                     with fb_col1:
                         st.markdown("**🌟 Positive Classroom Highlights**")
@@ -1061,7 +1094,6 @@ with tab_generate:
                         else:
                             st.caption("No negative feedback or operational concerns logged this month.")
 
-        # Full-Page Interactive Report Preview
         st.markdown("### 👁️ Full Report Preview")
         if rep.get("p2_html"):
             prev_tab1, prev_tab2 = st.tabs([
@@ -1085,7 +1117,280 @@ with tab_generate:
         )
 
 # ══════════════════════════════════════════════════════════════
-# TAB 2: EDUCATOR GUIDE & SAMPLE TEMPLATE
+# TAB 2: ACTIVITY EXECUTION ADVISOR (CROSS-SCHOOL INTELLIGENCE)
+# ══════════════════════════════════════════════════════════════
+with tab_advisor:
+    st.subheader("🎯 Activity Execution Advisor & Cross-School Intelligence")
+    st.markdown(
+        """
+        <div class="info-card">
+        <strong>Turn Historical Classroom Feedback into Actionable Execution Plans!</strong> Every report generated 
+        automatically syncs anonymized session insights and curriculum progress to your Master Google Sheet—powering 
+        pre-class preparation briefs and school catch-up recommendations.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if not is_sync_configured():
+        st.warning(
+            "⚠️ **Google Sheets Sync Not Configured Yet:** Add `[gcp_service_account]` and `[google_sheets]` "
+            "to `.streamlit/secrets.toml` (or Streamlit Cloud Secrets) to enable persistent cross-school memory."
+        )
+    else:
+        top_bar1, top_bar2 = st.columns([4, 1])
+        with top_bar2:
+            if st.button("🔄 Refresh Master Data", use_container_width=True):
+                load_master_sessions.clear()
+                load_master_curriculum.clear()
+                st.rerun()
+
+        master_sessions_df = load_master_sessions()
+        master_curr_df = load_master_curriculum()
+
+        if master_sessions_df.empty and master_curr_df.empty:
+            st.info(
+                "📭 **Your Master Google Sheet is Ready!** Generate your first monthly report on Tab 1 "
+                "to automatically populate historical session logs, comment intentions, and curriculum progress here."
+            )
+        else:
+            # High-Level Network Metrics
+            total_schools_synced = master_sessions_df["School_Name"].nunique() if not master_sessions_df.empty else 0
+            conducted_master = (
+                master_sessions_df[master_sessions_df["Status"] == "Conducted"]
+                if not master_sessions_df.empty
+                else pd.DataFrame()
+            )
+            total_conducted_master = len(conducted_master)
+            unique_activities_master = (
+                conducted_master[conducted_master["Activity_Performed"].astype(str).str.strip() != ""]["Activity_Performed"].nunique()
+                if not conducted_master.empty
+                else 0
+            )
+            ptm_stars_count = (
+                int((conducted_master["Comment_Intention"] == "High Engagement Win").sum())
+                if not conducted_master.empty and "Comment_Intention" in conducted_master.columns
+                else 0
+            )
+
+            m_c1, m_c2, m_c3, m_c4 = st.columns(4)
+            m_c1.metric("Schools in Master DB", total_schools_synced)
+            m_c2.metric("Total Conducted Sessions", total_conducted_master)
+            m_c3.metric("Distinct Activities Tracked", unique_activities_master)
+            m_c4.metric("PTM Showcase Star Sessions", ptm_stars_count)
+
+            st.divider()
+
+            adv_mode1, adv_mode2 = st.tabs([
+                "🧪 Pre-Class Activity Execution Brief",
+                "🏫 School Catch-Up & Pacing Roadmap",
+            ])
+
+            # ── MODE 1: PRE-CLASS EXECUTION BRIEF ──
+            with adv_mode1:
+                st.markdown("#### Prepare Before Walking Into Class")
+                if conducted_master.empty:
+                    st.caption("No conducted activities recorded in the Master Sheet yet.")
+                else:
+                    valid_acts = conducted_master[
+                        conducted_master["Activity_Performed"].astype(str).str.strip() != ""
+                    ].copy()
+                    valid_acts["Grade"] = valid_acts["Grade"].astype(str).str.strip()
+                    valid_acts["Activity_Performed"] = valid_acts["Activity_Performed"].astype(str).str.strip()
+
+                    sel_c1, sel_c2 = st.columns([1, 2])
+                    avail_grades = sorted(
+                        [g for g in valid_acts["Grade"].unique() if g in ROMAN_GRADES],
+                        key=lambda x: ROMAN_GRADES.index(x),
+                    )
+                    grade_filter_opts = ["All Grades"] + avail_grades
+                    with sel_c1:
+                        chosen_grade = st.selectbox("Filter by Grade", grade_filter_opts)
+
+                    filtered_acts = (
+                        valid_acts
+                        if chosen_grade == "All Grades"
+                        else valid_acts[valid_acts["Grade"] == chosen_grade]
+                    )
+                    activity_choices = sorted(filtered_acts["Activity_Performed"].unique())
+                    with sel_c2:
+                        chosen_activity = st.selectbox("Select Upcoming Activity", activity_choices)
+
+                    if chosen_activity:
+                        act_rows = filtered_acts[filtered_acts["Activity_Performed"] == chosen_activity]
+                        schools_ran = act_rows["School_Name"].nunique()
+                        sessions_ran = len(act_rows)
+                        sub_mod_lbl = (
+                            act_rows["Sub_Module"].dropna().astype(str).mode().iloc[0]
+                            if not act_rows["Sub_Module"].dropna().empty
+                            else "—"
+                        )
+                        mod_lbl = (
+                            act_rows["Module"].dropna().astype(str).mode().iloc[0]
+                            if not act_rows["Module"].dropna().empty
+                            else "—"
+                        )
+                        stu_nums = pd.to_numeric(act_rows["Students_Count"], errors="coerce").dropna()
+                        stu_nums = stu_nums[stu_nums > 0]
+                        avg_students = round(float(stu_nums.mean())) if not stu_nums.empty else 0
+
+                        b1, b2, b3, b4 = st.columns(4)
+                        b1.metric("Schools Executed", schools_ran)
+                        b2.metric("Total Sessions Logged", sessions_ran)
+                        b3.metric("Avg. Class Size", avg_students if avg_students > 0 else "—")
+                        b4.metric("Module / Sub-Module", f"{sub_mod_lbl}")
+
+                        # Extract real operational pitfalls & winning tips from past teacher comments
+                        intent_series = act_rows["Comment_Intention"].astype(str).tolist()
+                        pitfall_intents = [
+                            ic for ic in intent_series
+                            if ic in {
+                                "Hardware / Kit Bottleneck",
+                                "Time / Pacing Crunch",
+                                "Concept Difficulty",
+                                "Infrastructure / Lab Issue",
+                            }
+                        ]
+                        pitfall_counts = Counter(pitfall_intents)
+
+                        advice_col1, advice_col2 = st.columns(2)
+                        with advice_col1:
+                            st.markdown("##### ⚠️ Watch-Outs & Pre-Class Prep Tips")
+                            if pitfall_counts:
+                                for p_cat, p_cnt in pitfall_counts.most_common():
+                                    sample_signals = act_rows[act_rows["Comment_Intention"] == p_cat]["Execution_Signal"].dropna().unique().tolist()
+                                    sample_negs = [
+                                        x for x in act_rows[act_rows["Comment_Intention"] == p_cat]["Negative_Feedback"].astype(str).tolist()
+                                        if x.strip() and x.strip().lower() != "nan"
+                                    ]
+                                    sig_text = sample_signals[0] if sample_signals else ""
+                                    quote_text = f'<br><em>Teacher note: "{sample_negs[0]}"</em>' if sample_negs else ""
+                                    st.markdown(
+                                        f"""
+                                        <div class="advisor-card">
+                                        <strong>{p_cat}</strong> (reported {p_cnt} time(s))<br>
+                                        {sig_text}{quote_text}
+                                        </div>
+                                        """,
+                                        unsafe_allow_html=True,
+                                    )
+                            else:
+                                st.success(
+                                    f"✅ **Smooth Track Record:** Across {sessions_ran} logged session(s) in "
+                                    f"**{mod_lbl} ({sub_mod_lbl})**, teachers reported zero hardware, timing, or concept blockers."
+                                )
+
+                        with advice_col2:
+                            st.markdown("##### 🌟 What Worked Well in Classrooms")
+                            good_notes = [
+                                (str(r["School_Name"]), str(r["Grade"]), str(r["Positive_Feedback"]).strip())
+                                for _, r in act_rows.iterrows()
+                                if str(r["Positive_Feedback"]).strip()
+                                and str(r["Positive_Feedback"]).strip().lower() not in {"nan", "none", "-", "good", "ok"}
+                            ]
+                            if good_notes:
+                                for sch_n, grd_n, pos_n in good_notes[:5]:
+                                    st.markdown(
+                                        f"""
+                                        <div class="info-card">
+                                        <strong>{sch_n} (Grade {grd_n}):</strong> "{pos_n}"
+                                        </div>
+                                        """,
+                                        unsafe_allow_html=True,
+                                    )
+                            else:
+                                st.caption("No detailed positive reflections logged for this activity yet.")
+
+            # ── MODE 2: SCHOOL CATCH-UP & PACING ROADMAP ──
+            with adv_mode2:
+                st.markdown("#### School-Specific Next-Month Priorities & Catch-Up Plan")
+                if master_curr_df.empty and master_sessions_df.empty:
+                    st.caption("Sync at least one school workbook to generate catch-up recommendations.")
+                else:
+                    schools_avail = sorted(
+                        set(
+                            (master_curr_df["School_Name"].dropna().astype(str).tolist() if not master_curr_df.empty else [])
+                            + (master_sessions_df["School_Name"].dropna().astype(str).tolist() if not master_sessions_df.empty else [])
+                        )
+                    )
+                    default_sch_idx = 0
+                    if "generated_report" in st.session_state:
+                        last_sch = st.session_state["generated_report"].get("school_name", "")
+                        if last_sch in schools_avail:
+                            default_sch_idx = schools_avail.index(last_sch)
+
+                    sc1, sc2 = st.columns([2, 1])
+                    with sc1:
+                        target_school = st.selectbox("Select School", schools_avail, index=default_sch_idx)
+
+                    ay_avail = sorted(
+                        set(
+                            (master_curr_df[master_curr_df["School_Name"] == target_school]["Academic_Year"].dropna().astype(str).tolist() if not master_curr_df.empty else [])
+                            + (master_sessions_df[master_sessions_df["School_Name"] == target_school]["Academic_Year"].dropna().astype(str).tolist() if not master_sessions_df.empty else [])
+                        )
+                    )
+                    with sc2:
+                        target_ay = st.selectbox("Academic Year", ay_avail if ay_avail else ["2026-27"])
+
+                    sch_curr = (
+                        master_curr_df[
+                            (master_curr_df["School_Name"] == target_school)
+                            & (master_curr_df["Academic_Year"] == target_ay)
+                        ].copy()
+                        if not master_curr_df.empty
+                        else pd.DataFrame()
+                    )
+                    sch_sess = (
+                        master_sessions_df[
+                            (master_sessions_df["School_Name"] == target_school)
+                            & (master_sessions_df["Academic_Year"] == target_ay)
+                        ].copy()
+                        if not master_sessions_df.empty
+                        else pd.DataFrame()
+                    )
+
+                    if not sch_curr.empty:
+                        total_lessons = len(sch_curr)
+                        done_lessons = int((sch_curr["Is_Completed"].astype(str).str.upper() == "YES").sum())
+                        pending_df = sch_curr[sch_curr["Is_Completed"].astype(str).str.upper() != "YES"].copy()
+                        disrupted_count = (
+                            int(sch_sess["Status"].isin(["No-Show", "Holiday / Exam Block"]).sum())
+                            if not sch_sess.empty
+                            else 0
+                        )
+
+                        p1, p2, p3 = st.columns(3)
+                        p1.metric("Curriculum Completed", f"{done_lessons} / {total_lessons} lessons")
+                        p2.metric("Pending Lessons to Schedule", len(pending_df))
+                        p3.metric("No-Shows / Holiday Blocks", disrupted_count)
+
+                        if disrupted_count > 0:
+                            st.warning(
+                                f"📅 **Pacing Recommendation:** **{target_school}** logged **{disrupted_count}** "
+                                "No-Show / Holiday row(s) this session. Consider pairing a **Conceptual** activity "
+                                "with a short **Life Skills** activity in a 60-minute block to recover lost lab periods."
+                            )
+
+                        if not pending_df.empty:
+                            st.markdown("##### 📋 Recommended Next Activities to Execute (Pending in Curriculum)")
+                            pending_df["_g_sort"] = pending_df["Grade"].apply(
+                                lambda g: ROMAN_GRADES.index(str(g).strip()) if str(g).strip() in ROMAN_GRADES else 99
+                            )
+                            pending_sorted = pending_df.sort_values(["_g_sort", "Sub_Module", "Lesson_Plan"])
+                            display_pending = pending_sorted[["Grade", "Module", "Sub_Module", "Lesson_Plan"]].rename(
+                                columns={
+                                    "Sub_Module": "Sub Module",
+                                    "Lesson_Plan": "Recommended Next Activity",
+                                }
+                            )
+                            st.dataframe(display_pending, use_container_width=True, hide_index=True)
+                        else:
+                            st.success("🎉 All planned curriculum lessons for this school are marked completed!")
+                    else:
+                        st.info("No curriculum tab rows synced yet for this school and academic year.")
+
+# ══════════════════════════════════════════════════════════════
+# TAB 3: EDUCATOR GUIDE & SAMPLE TEMPLATE
 # ══════════════════════════════════════════════════════════════
 with tab_guide:
     st.subheader("How to Generate Your Monthly STEAM Report (No Coding Needed)")
@@ -1113,8 +1418,9 @@ with tab_guide:
 - Upload both your **School Feedback Excel File (`.xlsx`)** and your **School Logo (`.png` / `.jpg`)** — active grades and academic year start month are detected automatically.
 - Optionally upload grade-wise classroom photos for Page 2.
 
-        ### 3. Preview & Download
-- Click **Generate & Preview Monthly Report**, inspect the Portal Audit and full-page preview on screen, and click **Download Official PDF Report**.
+        ### 3. Preview, Sync & Download
+- Click **Generate & Preview Monthly Report**, inspect the Portal Intelligence and full-page preview on screen, and click **Download Official PDF Report**.
+- Use the **🎯 Activity Execution Advisor** tab anytime before class to view cross-school execution tips and pending curriculum priorities.
         """
     )
 
@@ -1126,7 +1432,7 @@ with tab_guide:
     )
 
 # ══════════════════════════════════════════════════════════════
-# TAB 3: ABOUT COGNOSPACE
+# TAB 4: ABOUT COGNOSPACE
 # ══════════════════════════════════════════════════════════════
 with tab_about:
     st.subheader("About CognoSpace Experiential Learning")
