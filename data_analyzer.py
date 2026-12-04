@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -48,6 +48,88 @@ BAR_COLORS = [
 ]
 
 DONE_PATTERN = re.compile(r"done.{0,3}?(\d{1,2}/\d{1,2}/\d{4})", re.IGNORECASE)
+
+ORDINAL_TO_ROMAN = {
+    "1ST": "I", "FIRST": "I", "ONE": "I",
+    "2ND": "II", "SECOND": "II", "TWO": "II",
+    "3RD": "III", "THIRD": "III", "THREE": "III",
+    "4TH": "IV", "FOURTH": "IV", "FOUR": "IV", "IIII": "IV",
+    "5TH": "V", "FIFTH": "V", "FIVE": "V",
+    "6TH": "VI", "SIXTH": "VI", "SIX": "VI",
+    "7TH": "VII", "SEVENTH": "VII", "SEVEN": "VII",
+    "8TH": "VIII", "EIGHTH": "VIII", "EIGHT": "VIII",
+    "9TH": "IX", "NINTH": "IX", "NINE": "IX", "VIIII": "IX",
+    "10TH": "X", "TENTH": "X", "TEN": "X",
+}
+
+FEEDBACK_SYNONYMS = {
+    "feedback", "feed back", "feedbak", "fedback", "feeback",
+    "session log", "sessions", "session", "daily log", "log",
+    "tracker", "activity log", "delivery log", "class log",
+}
+
+
+def normalize_grade_label(value: Any) -> str:
+    """
+    Convert any grade representation ('3', 'Grade 3', 'Class IV', 'Std 5', '3rd', 'IIII')
+    into canonical Roman numerals ('I'..'X'). Returns '' if not a valid grade 1-10.
+    """
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return ""
+    raw = re.sub(r"\s+", " ", str(value).replace("\u00A0", " ")).strip().upper()
+    if not raw or raw == "NAN":
+        return ""
+
+    # Strip common prefixes like Grade, Class, Std, Gr, Cl, Year
+    stripped = re.sub(
+        r"^(?:GRADE|GRAD|GRD|GR|CLASS|CLAS|CLS|CL|STANDARD|STD|YEAR|YR)\s*[-_.:#]?\s*",
+        "",
+        raw,
+    ).strip()
+    # Strip trailing section letters if someone wrote "3-A" or "IV-B"
+    stripped_no_sec = re.sub(r"\s*[-_]\s*[A-Z]$", "", stripped).strip()
+
+    for candidate in (stripped, stripped_no_sec):
+        if candidate in ROMAN_GRADES:
+            return candidate
+        if candidate in ROMAN_TO_NUM:
+            return candidate
+        if candidate.isdigit() and 1 <= int(candidate) <= 10:
+            return ROMAN_GRADES[int(candidate) - 1]
+        if candidate in ORDINAL_TO_ROMAN:
+            return ORDINAL_TO_ROMAN[candidate]
+
+    return ""
+
+
+def find_feedback_sheet_name(xl: pd.ExcelFile, preferred: str = "Feedback") -> str | None:
+    """
+    Locate the Feedback sheet even if renamed with typos, spaces, synonyms,
+    or default 'Sheet1' by inspecting column headers.
+    """
+    sheet_names = [str(s) for s in xl.sheet_names]
+    if preferred in sheet_names:
+        return preferred
+
+    # 1. Case/space-insensitive match or known synonym
+    for s in sheet_names:
+        cleaned = re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+        if cleaned == preferred.lower() or cleaned in FEEDBACK_SYNONYMS:
+            return s
+
+    # 2. Content-signature fallback: look for a sheet containing 'Date' + 'Class' columns
+    for s in sheet_names:
+        if normalize_grade_label(s):
+            continue
+        try:
+            sample = pd.read_excel(xl, sheet_name=s, nrows=2)
+            cols = {str(c).strip().lower() for c in sample.columns}
+            if "date" in cols and ("class" in cols or "grade" in cols):
+                return s
+        except Exception:
+            continue
+
+    return None
 
 
 def _grade_sort_key(grade: str) -> int:
@@ -96,11 +178,7 @@ def _covered_sub_modules_for_grade(
 
 
 def _normalize_grade(grade: Any) -> str:
-    if pd.isna(grade):
-        return ""
-    g = str(grade).strip().upper()
-    g = re.sub(r"^GRADE\s*", "", g, flags=re.I)
-    return g
+    return normalize_grade_label(grade)
 
 
 def _find_column(df: pd.DataFrame, *candidates: str) -> str | None:
@@ -361,17 +439,33 @@ class SteamDataAnalyzer:
         if not self.excel_path.exists():
             raise FileNotFoundError(f"Excel file not found: {self.excel_path}")
 
+        xl = pd.ExcelFile(self.excel_path)
+        resolved_fb = find_feedback_sheet_name(xl, self.feedback_sheet)
+        if resolved_fb is None:
+            raise ValueError(
+                f"Could not locate the Feedback session log tab in '{self.excel_path.name}'."
+            )
+        self.feedback_sheet = resolved_fb
+
         self._feedback = pd.read_excel(
-            self.excel_path,
+            xl,
             sheet_name=self.feedback_sheet,
         )
         self._prepare_feedback()
-        self._parse_grade_sheets()
+        self._parse_grade_sheets(xl)
 
     def _prepare_feedback(self) -> None:
         df = self._feedback.copy()
         df.columns = [str(c).strip() for c in df.columns]
+
+        # Accept 'Class' or 'Grade' column header seamlessly
+        class_col = _find_column(df, "Class", "Grade", "CLASS", "GRADE")
+        if class_col is None:
+            raise KeyError("Feedback sheet must contain a 'Class' (or 'Grade') column.")
+        if class_col != "Class":
+            df = df.rename(columns={class_col: "Class"})
         df["Class"] = df["Class"].apply(_normalize_grade)
+
         raw_dates = df["Date"].copy()
 
         def coerce_date(value: Any) -> pd.Timestamp | pd.NaT:
@@ -436,40 +530,58 @@ class SteamDataAnalyzer:
         no_show_flag = df["Class Conducted (1=YES, 0=NO)"] == 0
         self._no_shows = self._apply_date_filter(df[no_show_flag].copy())
 
-    def _parse_grade_sheets(self) -> None:
-        xl = pd.ExcelFile(self.excel_path)
-        for grade in self.grade_sheets:
-            if grade not in xl.sheet_names:
+    def _parse_grade_sheets(self, xl: pd.ExcelFile | None = None) -> None:
+        if xl is None:
+            xl = pd.ExcelFile(self.excel_path)
+
+        # Map canonical Roman grades ('I'..'X') -> list of matching raw sheet names (e.g. 'Grade 3', '3', 'III')
+        canonical_to_sheets: dict[str, list[str]] = defaultdict(list)
+        for raw_sheet in xl.sheet_names:
+            if str(raw_sheet) == self.feedback_sheet:
+                continue
+            canon = normalize_grade_label(raw_sheet)
+            if canon:
+                canonical_to_sheets[canon].append(str(raw_sheet))
+
+        normalized_requested = [
+            normalize_grade_label(g) or str(g).strip().upper()
+            for g in self.grade_sheets
+        ]
+
+        for grade in normalized_requested:
+            matching_sheets = canonical_to_sheets.get(grade, [])
+            if not matching_sheets:
                 self._grade_data[grade] = []
                 continue
 
-            raw = pd.read_excel(self.excel_path, sheet_name=grade, header=None)
             lessons: list[dict[str, Any]] = []
+            for sheet_name in matching_sheets:
+                raw = pd.read_excel(xl, sheet_name=sheet_name, header=None)
 
-            for row_idx in range(2, len(raw)):
-                row = raw.iloc[row_idx]
-                sub_domain = _normalize_sub_module(row.iloc[1] if len(row) > 1 else "")
-                lesson = str(row.iloc[2]).strip() if len(row) > 2 and pd.notna(row.iloc[2]) else ""
-                if not sub_domain and not lesson:
-                    continue
+                for row_idx in range(2, len(raw)):
+                    row = raw.iloc[row_idx]
+                    sub_domain = _normalize_sub_module(row.iloc[1] if len(row) > 1 else "")
+                    lesson = str(row.iloc[2]).strip() if len(row) > 2 and pd.notna(row.iloc[2]) else ""
+                    if not sub_domain and not lesson:
+                        continue
 
-                sections: dict[str, str] = {}
-                for col_idx in range(3, len(row)):
-                    header = str(raw.iloc[1, col_idx]).strip() if col_idx < len(raw.columns) else ""
-                    if not header or header.lower() == "nan":
-                        header = f"S{col_idx - 2}"
-                    val = row.iloc[col_idx]
-                    if pd.notna(val) and str(val).strip():
-                        sections[header] = str(val).strip()
+                    sections: dict[str, str] = {}
+                    for col_idx in range(3, len(row)):
+                        header = str(raw.iloc[1, col_idx]).strip() if col_idx < len(raw.columns) else ""
+                        if not header or header.lower() == "nan":
+                            header = f"S{col_idx - 2}"
+                        val = row.iloc[col_idx]
+                        if pd.notna(val) and str(val).strip():
+                            sections[header] = str(val).strip()
 
-                if sub_domain or lesson or sections:
-                    raw_mod = row.iloc[0] if pd.notna(row.iloc[0]) else ""
-                    lessons.append({
-                        "module": _canonicalize_module_name(raw_mod, MODULE_COLOR_MAP),
-                        "sub_domain": sub_domain,
-                        "lesson": lesson,
-                        "sections": sections,
-                    })
+                    if sub_domain or lesson or sections:
+                        raw_mod = row.iloc[0] if pd.notna(row.iloc[0]) else ""
+                        lessons.append({
+                            "module": _canonicalize_module_name(raw_mod, MODULE_COLOR_MAP),
+                            "sub_domain": sub_domain,
+                            "lesson": lesson,
+                            "sections": sections,
+                        })
 
             self._grade_data[grade] = lessons
 
@@ -518,7 +630,6 @@ class SteamDataAnalyzer:
         total_no_shows = len(self._no_shows) if self._no_shows is not None else 0
         total_cumulative_activities = len(ytd_activities_df)
         total_cumulative_sessions = len(ytd_conducted_df)
-        grades_list = self.grades_in_data()
         display_grades = self.all_display_grades()
 
         # Sub Module distribution from conducted activities
@@ -635,7 +746,6 @@ class SteamDataAnalyzer:
                     completed_this_month += 1
 
             fb_acts = int(feedback_by_grade.get(grade, 0))
-            fb_sessions = int(sessions_by_grade.get(grade, 0))
             fb_acts_all_up_to = int(feedback_by_grade_all_up_to.get(grade, 0))
             fb_sessions_all_up_to = int(sessions_by_grade_all_up_to.get(grade, 0))
 
@@ -648,7 +758,6 @@ class SteamDataAnalyzer:
                 if planned_act > 0
                 else 0
             )
-            cumulative_total_act = fb_acts_all_up_to if fb_acts_all_up_to else completed
             cumulative_completed_act = completed
             cumulative_planned_act = planned
 
