@@ -198,8 +198,25 @@
   .list-item td { padding-bottom: 10px; vertical-align: middle; border: none; }
   .list-icon { width: 32px; vertical-align: middle; text-align: center; }
   .list-txt  { font-size: 14px; line-height: 1.45; color: #222; }
-  .concl { font-size: 14px; line-height: 1.55; color: #222; }
-  .concl strong { color: #1565c0; font-weight: 700; display: block; margin-top: 10px; }
+  .concl {
+    font-size: 12.2px;
+    line-height: 1.42;
+    color: #243447;
+    padding: 0 4px 0 2px;
+    text-align: left;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+  }
+  .concl strong {
+    color: #1565c0;
+    font-weight: 700;
+    display: block;
+    margin-top: 6px;
+    margin-bottom: 1px;
+  }
+  .concl strong:first-child {
+    margin-top: 0;
+  }
 
   @media screen {
     html, body { width: 100%; height: auto; overflow: auto; }
@@ -398,10 +415,10 @@
           </div>
         </td>
         <!-- Conclusion -->
-        <td width="398" style="padding-left:2px;vertical-align:top;">
-          <div class="block" style="height:300px;">
+        <td width="396" style="padding-left:2px;vertical-align:top;">
+          <div class="block" style="height:300px; padding: 8px 12px;">
             <div class="blk-title">Conclusion</div>
-            <div class="concl" style="margin-top:6px;">{{ conclusion | safe }}</div>
+            <div class="concl" style="margin-top:4px;">{{ conclusion | safe }}</div>
           </div>
         </td>
       </tr>
