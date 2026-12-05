@@ -941,16 +941,17 @@ class SteamDataAnalyzer:
         no_show_flag = df["_resolved_conducted"] == 0
         self._no_shows = self._apply_date_filter(df[no_show_flag].copy())
 
-        # ── Detect single-row whole-day Holiday/Event/Exam entries where individual sessions were not expanded ──
+        # ── Detect incomplete Date-only rows or unexpanded whole-day '0' summary rows ──
+        # Genuine 1-session days always specify 'Class' (Grade), so they are NEVER blocked.
         self.single_row_closure_alerts = []
         month_valid_df = df[df["Date"].notna() & (df["Date"] >= self._report_start) & (df["Date"] <= self._report_end)]
-        rows_per_date = month_valid_df.groupby(month_valid_df["Date"].dt.date).size().to_dict()
 
         for idx, r in month_valid_df.iterrows():
             if r["_resolved_conducted"] == 1:
                 continue  # Conducted session
 
-            row_date_only = r["Date"].date()
+            excel_row_num = int(idx) + 2
+            dt_label = r["Date"].strftime("%d/%m/%Y")
             cls_missing = not str(r["Class"]).strip()
             sec_missing = (
                 ("Section" not in r)
@@ -964,18 +965,29 @@ class SteamDataAnalyzer:
                 or not str(r["Time"]).strip()
                 or str(r["Time"]).strip().lower() == "nan"
             )
+            raw_cond_val = "" if pd.isna(df.loc[idx, cond_col]) else str(df.loc[idx, cond_col]).strip()
+            note_preview = " | ".join(x for x in (r["_pos_clean"], r["_neg_clean"]) if x)
 
-            # Flag when a date has only 1 summary row without Class/Period breakdown
-            if rows_per_date.get(row_date_only, 0) == 1 and cls_missing and (sec_missing or time_missing):
-                note_preview = " | ".join(x for x in (r["_pos_clean"], r["_neg_clean"]) if x) or str(r["_row_reason"])
+            # Case 1: Only Date is mentioned and remaining cells of that row are empty
+            if cls_missing and sec_missing and time_missing and not raw_cond_val and not note_preview:
                 self.single_row_closure_alerts.append(
-                    f"`{self.feedback_sheet}` Sheet → **Row {int(idx) + 2}** (`{r['Date'].strftime('%d/%m/%Y')}` — *{note_preview}*)"
+                    f"`{self.feedback_sheet}` Sheet → **Row {excel_row_num}** (`{dt_label}`): "
+                    f"Only Date is entered while all remaining cells are empty — please complete the session details "
+                    f"(or enter all scheduled sessions with `Class Conducted = 0` if it was a No-Show/Holiday)."
+                )
+            # Case 2: Date + '0' (or holiday/event note) entered without specifying Class/Sections
+            elif cls_missing and (sec_missing or time_missing):
+                reason_txt = f" — *{note_preview}*" if note_preview else " (Class/Section/Time blank)"
+                self.single_row_closure_alerts.append(
+                    f"`{self.feedback_sheet}` Sheet → **Row {excel_row_num}** (`{dt_label}`{reason_txt}): "
+                    f"Logged without `Class` details — please add all individual sessions scheduled for that day with **`Class Conducted = 0`** for an accurate No-Show count."
                 )
 
         for blk in self._all_holiday_blocks:
             if blk.get("in_report_window") and blk["days"] > 1:
                 self.single_row_closure_alerts.append(
-                    f"`{self.feedback_sheet}` Sheet → **Row {blk['row']}** (`{blk['date_range']}` — *{blk['note']}*)"
+                    f"`{self.feedback_sheet}` Sheet → **Row {blk['row']}** (`{blk['date_range']}` — *{blk['note']}*): "
+                    f"Multi-day range — please list each individual scheduled session with **`Class Conducted = 0`**."
                 )
 
         # ── Build Web-Portal-Only Insights (Never printed in PDF) ──
