@@ -599,6 +599,7 @@ class SteamDataAnalyzer:
         self.invalid_date_count: int = 0
         self.invalid_date_details: list[str] = []
         self.invalid_grade_cells: list[str] = []
+        self.missing_working_dates: list[str] = []
         self.auto_healed_dates: list[str] = []
         self.portal_insights: dict[str, Any] = {}
         self._all_holiday_blocks: list[dict[str, Any]] = []
@@ -960,6 +961,32 @@ class SteamDataAnalyzer:
         # Monthly No-Shows (strictly active-day No-Shows; excludes Holidays & Exams)
         no_show_flag = df["_resolved_conducted"] == 0
         self._no_shows = self._apply_date_filter(df[no_show_flag].copy())
+
+        # ── Check for any missing Monday–Saturday dates in the reporting window ──
+        accounted_dates: set[datetime.date] = set()
+        for dt_val in df["Date"].dropna():
+            accounted_dates.add(dt_val.date())
+
+        for blk in self._all_holiday_blocks:
+            rng_parsed = parse_date_range(blk["date_range"])
+            if rng_parsed is not None:
+                cur_d = rng_parsed[0].date()
+                end_d = rng_parsed[1].date()
+                while cur_d <= end_d:
+                    accounted_dates.add(cur_d)
+                    cur_d += pd.Timedelta(days=1)
+
+        # Cap check at today if generating mid-month so future days aren't flagged prematurely
+        today_date = datetime.now().date()
+        effective_end = min(self._report_end.date(), today_date)
+
+        self.missing_working_dates = []
+        if self._report_start.date() <= effective_end:
+            cursor_d = self._report_start.date()
+            while cursor_d <= effective_end:
+                if cursor_d.weekday() != 6 and cursor_d not in accounted_dates:  # 6 = Sunday
+                    self.missing_working_dates.append(cursor_d.strftime("%d/%m/%Y (%a)"))
+                cursor_d += pd.Timedelta(days=1)
 
         # ── Build Web-Portal-Only Insights (Never printed in PDF) ──
         month_all = self._apply_date_filter(df[df["Date"].notna()].copy())
@@ -1632,6 +1659,7 @@ class SteamDataAnalyzer:
                 "invalid_date_count": getattr(self, "invalid_date_count", 0),
                 "invalid_date_details": getattr(self, "invalid_date_details", []),
                 "invalid_grade_cells": getattr(self, "invalid_grade_cells", []),
+                "missing_working_dates": getattr(self, "missing_working_dates", []),
                 "auto_healed_dates": getattr(self, "auto_healed_dates", []),
             },
             "portal_insights": self.portal_insights,
