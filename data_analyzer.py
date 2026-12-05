@@ -167,11 +167,16 @@ def classify_comment_intention(
     n = "" if not neg_text or neg_text.lower() == "nan" else neg_text.strip()
     combined = f"{n} {p}".strip().lower()
 
-    if status_label in {"No-Show", "Holiday / Exam Block"}:
-        if any(k in combined for k in HOLIDAY_KEYWORDS):
-            return "Schedule Disruption", "Holiday / Break: Excluded from No-Shows; no makeup needed if scheduled"
+    if status_label == "Holiday / Exam Block":
         if any(k in combined for k in EXAM_KEYWORDS):
             return "Schedule Disruption", "Exam Block: Excluded from No-Shows; schedule catch-up post-exams"
+        return "Schedule Disruption", "Holiday / Break: Excluded from No-Shows; no makeup needed if scheduled"
+
+    if status_label == "No-Show":
+        if any(k in combined for k in HOLIDAY_KEYWORDS):
+            return "Schedule Disruption", "Holiday / Festival No-Show: Confirm calendar & plan makeup if needed"
+        if any(k in combined for k in EXAM_KEYWORDS):
+            return "Schedule Disruption", "Exam No-Show: Schedule catch-up activity post-exams"
         if any(k in combined for k in EVENT_KEYWORDS):
             return "Schedule Disruption", "School Event: Reschedule missed section next week"
         return "Schedule Disruption", f"No-Show ({reason_category or 'Unfilled'}): Confirm with school coordinator"
@@ -578,6 +583,7 @@ class SteamDataAnalyzer:
         self.feedback_sheet = self.config.get("feedback_sheet", "Feedback")
         self.date_from = self.config.get("date_from", "")
         self.date_to = self.config.get("date_to", "")
+        self.delivery_weekdays: list[int] | None = self.config.get("delivery_weekdays", None)
         self.academic_year_start_month = int(self.config.get("academic_year_start_month", 4))
         if not 1 <= self.academic_year_start_month <= 12:
             raise ValueError("academic_year_start_month must be between 1 and 12")
@@ -825,43 +831,14 @@ class SteamDataAnalyzer:
                 row_signals.append(es)
                 continue
 
-            # 2. Explicit 0 / NO / N: separate School Holidays & Exams from actual Session No-Shows
+            # 2. Explicit 0 / NO / N: ALWAYS count strictly as No-Show (never overridden by holiday/exam keywords)
             if cond_str in {"0", "0.0", "NO", "N", "FALSE", "NO SHOW", "NOSHOW", "CANCELLED"}:
                 r_lbl = _classify_reason_label(combined_txt, is_blank_row=is_blank_payload)
-                if r_lbl in {"Holiday / Vacation", "Exams / Assessment"}:
-                    resolved_status.append(None)
-                    row_reasons.append(r_lbl)
-                    ic, es = classify_comment_intention(pos_txt, neg_txt, status_label="Holiday / Exam Block", reason_category=r_lbl)
-                    row_intentions.append(ic)
-                    row_signals.append(es)
-                    dt_fmt = row_dt.strftime("%d/%m/%Y") if pd.notna(row_dt) else "—"
-                    blk_entry = {
-                        "row": int(idx) + 2,
-                        "date_range": dt_fmt,
-                        "days": 1,
-                        "category": r_lbl,
-                        "note": combined_txt or r_lbl,
-                        "grade": cls_txt or "All",
-                        "pos_text": pos_txt,
-                        "neg_text": neg_txt,
-                        "intention": ic,
-                        "signal": es,
-                    }
-                    self._all_holiday_blocks.append(blk_entry)
-                    if pd.notna(row_dt) and self._report_start <= row_dt <= self._report_end:
-                        holiday_blocks.append({
-                            "Row": blk_entry["row"],
-                            "Date / Range": dt_fmt,
-                            "Days": 1,
-                            "Category": r_lbl,
-                            "Note": blk_entry["note"],
-                        })
-                else:
-                    resolved_status.append(0)
-                    row_reasons.append(r_lbl)
-                    ic, es = classify_comment_intention(pos_txt, neg_txt, status_label="No-Show", reason_category=r_lbl)
-                    row_intentions.append(ic)
-                    row_signals.append(es)
+                resolved_status.append(0)
+                row_reasons.append(r_lbl)
+                ic, es = classify_comment_intention(pos_txt, neg_txt, status_label="No-Show", reason_category=r_lbl)
+                row_intentions.append(ic)
+                row_signals.append(es)
                 continue
 
             # 3. Blank 'Class Conducted' cell: infer safely only if Date is on or before Report End Date
@@ -900,7 +877,7 @@ class SteamDataAnalyzer:
                             "Note": blk_entry["note"],
                         })
                         inferred_status_notes.append(
-                            f"Row {int(idx) + 2} ({dt_fmt}) → {reason_lbl} (excluded from No-Shows)"
+                            f"Row {int(idx) + 2} ({dt_fmt}) → {reason_lbl} (blank status; excluded from No-Shows)"
                         )
                 elif is_blank_payload or is_event_or_noshow:
                     reason_lbl = _classify_reason_label(combined_txt, is_blank_row=is_blank_payload)
@@ -958,14 +935,18 @@ class SteamDataAnalyzer:
         raw_ytd_activities = ytd[ytd["Sub Module"] != ""].copy()
         self._ytd_activities = _dedupe_activities(raw_ytd_activities)
 
-        # Monthly No-Shows (strictly active-day No-Shows; excludes Holidays & Exams)
+        # Monthly No-Shows (every resolved == 0 row within the reporting month)
         no_show_flag = df["_resolved_conducted"] == 0
         self._no_shows = self._apply_date_filter(df[no_show_flag].copy())
 
-        # ── Check for any missing Monday–Saturday dates in the reporting window ──
+        # ── Check for missing delivery dates strictly using the CURRENT reporting month's timetable ──
         accounted_dates: set[datetime.date] = set()
+        month_logged_dates: list[pd.Timestamp] = []
+
         for dt_val in df["Date"].dropna():
             accounted_dates.add(dt_val.date())
+            if self._report_start <= dt_val <= self._report_end:
+                month_logged_dates.append(dt_val)
 
         for blk in self._all_holiday_blocks:
             rng_parsed = parse_date_range(blk["date_range"])
@@ -976,15 +957,24 @@ class SteamDataAnalyzer:
                     accounted_dates.add(cur_d)
                     cur_d += pd.Timedelta(days=1)
 
-        # Cap check at today if generating mid-month so future days aren't flagged prematurely
+        if self.delivery_weekdays is not None:
+            expected_weekdays = set(self.delivery_weekdays)
+        else:
+            # Auto-detect active weekdays ONLY from the current reporting month
+            observed_month_wd = {int(d.weekday()) for d in month_logged_dates if int(d.weekday()) != 6}
+            if len(month_logged_dates) >= 3 and 1 <= len(observed_month_wd) <= 5:
+                expected_weekdays = observed_month_wd
+            else:
+                expected_weekdays = {0, 1, 2, 3, 4, 5}  # Default Mon–Sat
+
         today_date = datetime.now().date()
         effective_end = min(self._report_end.date(), today_date)
 
         self.missing_working_dates = []
-        if self._report_start.date() <= effective_end:
+        if self._report_start.date() <= effective_end and expected_weekdays:
             cursor_d = self._report_start.date()
             while cursor_d <= effective_end:
-                if cursor_d.weekday() != 6 and cursor_d not in accounted_dates:  # 6 = Sunday
+                if cursor_d.weekday() in expected_weekdays and cursor_d not in accounted_dates:
                     self.missing_working_dates.append(cursor_d.strftime("%d/%m/%Y (%a)"))
                 cursor_d += pd.Timedelta(days=1)
 
@@ -1183,6 +1173,10 @@ class SteamDataAnalyzer:
             lessons: list[dict[str, Any]] = []
             for sheet_name in matching_sheets:
                 raw = pd.read_excel(xl, sheet_name=sheet_name, header=None)
+                if len(raw) > 2:
+                    # Forward-fill merged Module (Col A) and Sub Module (Col B) cells
+                    raw.iloc[2:, 0] = raw.iloc[2:, 0].ffill()
+                    raw.iloc[2:, 1] = raw.iloc[2:, 1].ffill()
 
                 for row_idx in range(2, len(raw)):
                     row = raw.iloc[row_idx]
