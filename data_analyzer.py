@@ -169,8 +169,8 @@ def classify_comment_intention(
 
     if status_label == "Holiday / Exam Block":
         if any(k in combined for k in EXAM_KEYWORDS):
-            return "Schedule Disruption", "Exam Block: Excluded from No-Shows; schedule catch-up post-exams"
-        return "Schedule Disruption", "Holiday / Break: Excluded from No-Shows; no makeup needed if scheduled"
+            return "Schedule Disruption", "Exam Block: Expand all scheduled periods as 0 for accurate No-Show count"
+        return "Schedule Disruption", "Holiday / Event Block: Expand all scheduled periods as 0 for accurate No-Show count"
 
     if status_label == "No-Show":
         if any(k in combined for k in HOLIDAY_KEYWORDS):
@@ -583,7 +583,6 @@ class SteamDataAnalyzer:
         self.feedback_sheet = self.config.get("feedback_sheet", "Feedback")
         self.date_from = self.config.get("date_from", "")
         self.date_to = self.config.get("date_to", "")
-        self.delivery_weekdays: list[int] | None = self.config.get("delivery_weekdays", None)
         self.academic_year_start_month = int(self.config.get("academic_year_start_month", 4))
         if not 1 <= self.academic_year_start_month <= 12:
             raise ValueError("academic_year_start_month must be between 1 and 12")
@@ -605,7 +604,7 @@ class SteamDataAnalyzer:
         self.invalid_date_count: int = 0
         self.invalid_date_details: list[str] = []
         self.invalid_grade_cells: list[str] = []
-        self.missing_working_dates: list[str] = []
+        self.single_row_closure_alerts: list[str] = []
         self.auto_healed_dates: list[str] = []
         self.portal_insights: dict[str, Any] = {}
         self._all_holiday_blocks: list[dict[str, Any]] = []
@@ -755,9 +754,10 @@ class SteamDataAnalyzer:
                     "neg_text": neg_txt if neg_txt.lower() != "nan" else "",
                     "intention": intent_cat,
                     "signal": exec_sig,
+                    "in_report_window": bool(rng_end >= self._report_start and rng_start <= self._report_end),
                 }
                 self._all_holiday_blocks.append(blk_item)
-                if rng_end >= self._report_start and rng_start <= self._report_end:
+                if blk_item["in_report_window"]:
                     holiday_blocks.append({
                         "Row": blk_item["row"],
                         "Date / Range": blk_item["date_range"],
@@ -782,7 +782,7 @@ class SteamDataAnalyzer:
 
         df["Date"] = pd.Series(parsed_dates, index=df.index)
 
-        # Smart Conducted (1), Session No-Show (0), vs. Holiday/Exam Closure (None)
+        # Smart Conducted (1), Session No-Show (0), vs. Blank-Status Holiday/Exam Closure (None)
         resolved_status: list[int | None] = []
         row_reasons: list[str] = []
         row_intentions: list[str] = []
@@ -855,6 +855,7 @@ class SteamDataAnalyzer:
                     row_intentions.append(ic)
                     row_signals.append(es)
                     dt_fmt = row_dt.strftime("%d/%m/%Y")
+                    in_win = bool(self._report_start <= row_dt <= self._report_end)
                     blk_entry = {
                         "row": int(idx) + 2,
                         "date_range": dt_fmt,
@@ -866,9 +867,10 @@ class SteamDataAnalyzer:
                         "neg_text": neg_txt,
                         "intention": ic,
                         "signal": es,
+                        "in_report_window": in_win,
                     }
                     self._all_holiday_blocks.append(blk_entry)
-                    if self._report_start <= row_dt <= self._report_end:
+                    if in_win:
                         holiday_blocks.append({
                             "Row": blk_entry["row"],
                             "Date / Range": dt_fmt,
@@ -877,7 +879,7 @@ class SteamDataAnalyzer:
                             "Note": blk_entry["note"],
                         })
                         inferred_status_notes.append(
-                            f"Row {int(idx) + 2} ({dt_fmt}) → {reason_lbl} (blank status; excluded from No-Shows)"
+                            f"Row {int(idx) + 2} ({dt_fmt}) → {reason_lbl} (blank status)"
                         )
                 elif is_blank_payload or is_event_or_noshow:
                     reason_lbl = _classify_reason_label(combined_txt, is_blank_row=is_blank_payload)
@@ -939,44 +941,42 @@ class SteamDataAnalyzer:
         no_show_flag = df["_resolved_conducted"] == 0
         self._no_shows = self._apply_date_filter(df[no_show_flag].copy())
 
-        # ── Check for missing delivery dates strictly using the CURRENT reporting month's timetable ──
-        accounted_dates: set[datetime.date] = set()
-        month_logged_dates: list[pd.Timestamp] = []
+        # ── Detect single-row whole-day Holiday/Event/Exam entries where individual sessions were not expanded ──
+        self.single_row_closure_alerts = []
+        month_valid_df = df[df["Date"].notna() & (df["Date"] >= self._report_start) & (df["Date"] <= self._report_end)]
+        rows_per_date = month_valid_df.groupby(month_valid_df["Date"].dt.date).size().to_dict()
 
-        for dt_val in df["Date"].dropna():
-            accounted_dates.add(dt_val.date())
-            if self._report_start <= dt_val <= self._report_end:
-                month_logged_dates.append(dt_val)
+        for idx, r in month_valid_df.iterrows():
+            if r["_resolved_conducted"] == 1:
+                continue  # Conducted session
+
+            row_date_only = r["Date"].date()
+            cls_missing = not str(r["Class"]).strip()
+            sec_missing = (
+                ("Section" not in r)
+                or pd.isna(r["Section"])
+                or not str(r["Section"]).strip()
+                or str(r["Section"]).strip().lower() == "nan"
+            )
+            time_missing = (
+                ("Time" not in r)
+                or pd.isna(r["Time"])
+                or not str(r["Time"]).strip()
+                or str(r["Time"]).strip().lower() == "nan"
+            )
+
+            # Flag when a date has only 1 summary row without Class/Period breakdown
+            if rows_per_date.get(row_date_only, 0) == 1 and cls_missing and (sec_missing or time_missing):
+                note_preview = " | ".join(x for x in (r["_pos_clean"], r["_neg_clean"]) if x) or str(r["_row_reason"])
+                self.single_row_closure_alerts.append(
+                    f"`{self.feedback_sheet}` Sheet → **Row {int(idx) + 2}** (`{r['Date'].strftime('%d/%m/%Y')}` — *{note_preview}*)"
+                )
 
         for blk in self._all_holiday_blocks:
-            rng_parsed = parse_date_range(blk["date_range"])
-            if rng_parsed is not None:
-                cur_d = rng_parsed[0].date()
-                end_d = rng_parsed[1].date()
-                while cur_d <= end_d:
-                    accounted_dates.add(cur_d)
-                    cur_d += pd.Timedelta(days=1)
-
-        if self.delivery_weekdays is not None:
-            expected_weekdays = set(self.delivery_weekdays)
-        else:
-            # Auto-detect active weekdays ONLY from the current reporting month
-            observed_month_wd = {int(d.weekday()) for d in month_logged_dates if int(d.weekday()) != 6}
-            if len(month_logged_dates) >= 3 and 1 <= len(observed_month_wd) <= 5:
-                expected_weekdays = observed_month_wd
-            else:
-                expected_weekdays = {0, 1, 2, 3, 4, 5}  # Default Mon–Sat
-
-        today_date = datetime.now().date()
-        effective_end = min(self._report_end.date(), today_date)
-
-        self.missing_working_dates = []
-        if self._report_start.date() <= effective_end and expected_weekdays:
-            cursor_d = self._report_start.date()
-            while cursor_d <= effective_end:
-                if cursor_d.weekday() in expected_weekdays and cursor_d not in accounted_dates:
-                    self.missing_working_dates.append(cursor_d.strftime("%d/%m/%Y (%a)"))
-                cursor_d += pd.Timedelta(days=1)
+            if blk.get("in_report_window") and blk["days"] > 1:
+                self.single_row_closure_alerts.append(
+                    f"`{self.feedback_sheet}` Sheet → **Row {blk['row']}** (`{blk['date_range']}` — *{blk['note']}*)"
+                )
 
         # ── Build Web-Portal-Only Insights (Never printed in PDF) ──
         month_all = self._apply_date_filter(df[df["Date"].notna()].copy())
@@ -1653,7 +1653,7 @@ class SteamDataAnalyzer:
                 "invalid_date_count": getattr(self, "invalid_date_count", 0),
                 "invalid_date_details": getattr(self, "invalid_date_details", []),
                 "invalid_grade_cells": getattr(self, "invalid_grade_cells", []),
-                "missing_working_dates": getattr(self, "missing_working_dates", []),
+                "single_row_closure_alerts": getattr(self, "single_row_closure_alerts", []),
                 "auto_healed_dates": getattr(self, "auto_healed_dates", []),
             },
             "portal_insights": self.portal_insights,
