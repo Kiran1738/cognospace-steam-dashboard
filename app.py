@@ -866,7 +866,7 @@ with tab_generate:
                         invalid_dates = reporting_info.get("invalid_date_count", 0)
                         invalid_details = reporting_info.get("invalid_date_details", [])
                         grade_sheet_errs = reporting_info.get("invalid_grade_cells", [])
-                        missing_work_dates = reporting_info.get("missing_working_dates", [])
+                        single_row_alerts = reporting_info.get("single_row_closure_alerts", [])
                         monthly_kpis = metrics.get("monthly_kpis", {})
 
                         # ── GATE 1A: Hard-Block on Unparseable Dates in Feedback Tab ──
@@ -891,15 +891,16 @@ with tab_generate:
                             )
                             st.stop()
 
-                        # ── GATE 1C: Hard-Block on Missing Non-Sunday Working Dates ──
-                        if missing_work_dates:
+                        # ── GATE 1C: Hard-Block Single-Row Summary Holidays/Events Without Session Breakdown ──
+                        if single_row_alerts:
                             st.session_state.pop("generated_report", None)
-                            missing_bullets = "\n".join(f"  - **{d}**" for d in missing_work_dates)
+                            alert_bullets = "\n".join(f"  - {item}" for item in single_row_alerts)
                             st.error(
-                                f"🛑 **Report Blocked — {len(missing_work_dates)} Working Date(s) Missing from `{analyzer.feedback_sheet}`:**\n\n"
-                                f"Every Monday–Saturday date in the reporting period must be accounted for so No-Shows are counted accurately. "
-                                f"Please add the missing date(s) below as **Conducted (`1`)**, **No-Show (`0`)**, or **Holiday / Exam** in your Excel sheet and re-upload:\n"
-                                f"{missing_bullets}"
+                                f"🛑 **Report Blocked — {len(single_row_alerts)} Single-Row Holiday / Event / Exam Entry Found:**\n\n"
+                                f"The row(s) below were logged as a single summary line without `Class` / `Time` session details. "
+                                f"To ensure **Monthly No-Shows** reflects every missed period accurately, please enter all individual "
+                                f"sessions that would have been conducted on those day(s) with **`Class Conducted = 0`** and re-upload:\n"
+                                f"{alert_bullets}"
                             )
                             st.stop()
 
@@ -1115,7 +1116,6 @@ with tab_generate:
                         st.caption("No feedback comments entered for this reporting month.")
 
                 with ins_tab2:
-                    st.caption("Holidays and Exam days are excluded here so Monthly No-Shows reflects only missed lab sessions on working school days.")
                     if reason_counts:
                         rc_cols = st.columns(min(4, len(reason_counts)))
                         for idx, (r_label, r_cnt) in enumerate(sorted(reason_counts.items(), key=lambda x: -x[1])):
@@ -1128,12 +1128,11 @@ with tab_generate:
                 with ins_tab3:
                     if holiday_blks:
                         st.caption(
-                            "Single-day or multi-day Holiday & Exam entries are tracked here so they never "
-                            "inflate the school's Monthly No-Shows KPI."
+                            "Single-day or multi-day Holiday & Exam entries are tracked here."
                         )
                         st.dataframe(pd.DataFrame(holiday_blks), use_container_width=True, hide_index=True)
                     else:
-                        st.caption("No holiday or exam closures logged in this reporting period.")
+                        st.caption("No blank-status holiday or exam closures logged in this reporting period.")
 
                 with ins_tab4:
                     fb_col1, fb_col2 = st.columns(2)
@@ -1497,8 +1496,8 @@ with tab_guide:
         ### 1. Check Your Excel File (`school_feedback.xlsx`)
         Before uploading, keep these four simple guidelines in mind:
 - **Tab Names:** Standard naming uses **`Feedback`** for your session log tab and Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) for grade curriculum tabs — and if someone writes `Grade 3`, `Class IV`, `3`, or `Session Log`, the portal recognizes and maps it automatically.
-- **Complete Every Working Date (Mon–Sat):** Every non-Sunday date in the reporting month must be logged in `Feedback` (as `1` for Conducted, `0` for No-Show, or as a `Holiday / Exam` row or `From Date - To Date` range) so No-Shows are never missed.
-- **Date Format & Grade `Done` Cells:** Standard format is **`DD/MM/YYYY`** in `Feedback` and **`Done-DD/MM/YYYY`** in grade tabs — common typos like missing slashes (`05/102026`, `Done-19/082026`) or multi-day holiday ranges (`10/10/2026 - 20/10/2026`) are repaired automatically, while invalid dates are flagged with exact row/column locations.
+- **Holidays, Events & Exams (Log All Scheduled Sessions as `0`):** Never summarize a holiday, exam day, or school event in a single blank row. Enter each individual class/period that would have been conducted on a normal working day and mark **`Class Conducted = 0`** so your **Monthly No-Shows** count is 100% accurate.
+- **Date Format & Grade `Done` Cells:** Standard format is **`DD/MM/YYYY`** in `Feedback` and **`Done-DD/MM/YYYY`** in grade tabs — common typos like missing slashes (`05/102026`, `Done-19/082026`) are repaired automatically, while invalid dates are flagged with exact row/column locations.
 - **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
 
         ### 2. Fill All Required Details & Upload on the First Tab
