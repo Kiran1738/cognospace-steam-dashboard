@@ -891,15 +891,15 @@ with tab_generate:
                             )
                             st.stop()
 
-                        # ── GATE 1C: Hard-Block Single-Row Summary Holidays/Events Without Session Breakdown ──
+                        # ── GATE 1C: Hard-Block Incomplete Date-Only Rows or Unexpanded '0' Summary Rows ──
                         if single_row_alerts:
                             st.session_state.pop("generated_report", None)
                             alert_bullets = "\n".join(f"  - {item}" for item in single_row_alerts)
                             st.error(
-                                f"🛑 **Report Blocked — {len(single_row_alerts)} Single-Row Holiday / Event / Exam Entry Found:**\n\n"
-                                f"The row(s) below were logged as a single summary line without `Class` / `Time` session details. "
-                                f"To ensure **Monthly No-Shows** reflects every missed period accurately, please enter all individual "
-                                f"sessions that would have been conducted on those day(s) with **`Class Conducted = 0`** and re-upload:\n"
+                                f"🛑 **Report Blocked — {len(single_row_alerts)} Incomplete / Summary Row(s) Found in `{analyzer.feedback_sheet}`:**\n\n"
+                                f"Rows with **only a Date** (blank remaining cells) or **Date + `0` without `Class` details** prevent an accurate "
+                                f"**Monthly No-Shows** count. Please update these rows (enter **`1`** if conducted, or list all individual scheduled "
+                                f"sessions for that day with **`Class Conducted = 0`**—even if only 1 session was scheduled that day) and re-upload:\n"
                                 f"{alert_bullets}"
                             )
                             st.stop()
@@ -1496,7 +1496,7 @@ with tab_guide:
         ### 1. Check Your Excel File (`school_feedback.xlsx`)
         Before uploading, keep these four simple guidelines in mind:
 - **Tab Names:** Standard naming uses **`Feedback`** for your session log tab and Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) for grade curriculum tabs — and if someone writes `Grade 3`, `Class IV`, `3`, or `Session Log`, the portal recognizes and maps it automatically.
-- **Holidays, Events & Exams (Log All Scheduled Sessions as `0`):** Never summarize a holiday, exam day, or school event in a single blank row. Enter each individual class/period that would have been conducted on a normal working day and mark **`Class Conducted = 0`** so your **Monthly No-Shows** count is 100% accurate.
+- **Holidays, Events & Exams (Log All Scheduled Sessions as `0`):** Never leave a date row empty or summarize a holiday/event/exam in a single row without `Class` details. Enter each individual class/period scheduled for that day and mark **`Class Conducted = 0`** so your **Monthly No-Shows** count is 100% accurate.
 - **Date Format & Grade `Done` Cells:** Standard format is **`DD/MM/YYYY`** in `Feedback` and **`Done-DD/MM/YYYY`** in grade tabs — common typos like missing slashes (`05/102026`, `Done-19/082026`) are repaired automatically, while invalid dates are flagged with exact row/column locations.
 - **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
 
