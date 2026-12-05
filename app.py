@@ -1326,10 +1326,11 @@ with tab_advisor:
                             if pitfall_counts:
                                 for p_cat, p_cnt in pitfall_counts.most_common():
                                     sample_signals = act_rows[act_rows["Comment_Intention"] == p_cat]["Execution_Signal"].dropna().unique().tolist()
-                                    sample_negs = [
-                                        x for x in act_rows[act_rows["Comment_Intention"] == p_cat]["Negative_Feedback"].astype(str).tolist()
+                                    sample_negs = list(dict.fromkeys(
+                                        re.sub(r"\s+", " ", x.strip())
+                                        for x in act_rows[act_rows["Comment_Intention"] == p_cat]["Negative_Feedback"].astype(str).tolist()
                                         if x.strip() and x.strip().lower() != "nan"
-                                    ]
+                                    ))
                                     sig_text = sample_signals[0] if sample_signals else ""
                                     quote_text = f'<br><em>Teacher note: "{sample_negs[0]}"</em>' if sample_negs else ""
                                     st.markdown(
@@ -1349,18 +1350,25 @@ with tab_advisor:
 
                         with advice_col2:
                             st.markdown("##### 🌟 What Worked Well in Classrooms")
-                            good_notes = [
-                                (str(r["School_Name"]), str(r["Grade"]), str(r["Positive_Feedback"]).strip())
-                                for _, r in act_rows.iterrows()
-                                if str(r["Positive_Feedback"]).strip()
-                                and str(r["Positive_Feedback"]).strip().lower() not in {"nan", "none", "-", "good", "ok"}
-                            ]
-                            if good_notes:
-                                for sch_n, grd_n, pos_n in good_notes[:5]:
+                            note_counts: Counter[tuple[str, str, str]] = Counter()
+                            for _, r in act_rows.iterrows():
+                                pos_txt = str(r["Positive_Feedback"]).strip()
+                                if pos_txt and pos_txt.lower() not in {"nan", "none", "-", "good", "ok"}:
+                                    # Normalize whitespace/case for deduplication while keeping original text
+                                    norm_key = (
+                                        str(r["School_Name"]).strip(),
+                                        str(r["Grade"]).strip(),
+                                        re.sub(r"\s+", " ", pos_txt),
+                                    )
+                                    note_counts[norm_key] += 1
+
+                            if note_counts:
+                                for (sch_n, grd_n, pos_n), repeat_cnt in list(note_counts.items())[:5]:
+                                    sec_badge = f" · <em>{repeat_cnt} sections</em>" if repeat_cnt > 1 else ""
                                     st.markdown(
                                         f"""
                                         <div class="info-card">
-                                        <strong>{sch_n} (Grade {grd_n}):</strong> "{pos_n}"
+                                        <strong>{sch_n} (Grade {grd_n}{sec_badge}):</strong> "{pos_n}"
                                         </div>
                                         """,
                                         unsafe_allow_html=True,
