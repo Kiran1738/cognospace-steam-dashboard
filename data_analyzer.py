@@ -1,9 +1,11 @@
 """
 Analyse school_feedback.xlsx and build metrics for the STEAM report.
+Validates Module, Sub Module, and Activity spellings dynamically against curriculum_master.xlsx.
 """
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 from collections import Counter, defaultdict
@@ -49,6 +51,12 @@ BAR_COLORS = [
 
 DONE_PATTERN = re.compile(r"done\s*[-_.:]?\s*(.+)", re.IGNORECASE)
 PENDING_PLACEHOLDERS = {"", "nan", "nat", "none", "pending", "tbd", "na", "n/a", "-", "not done", "upcoming", "scheduled"}
+
+# Standard school milestone entries allowed in grade curriculum tabs without triggering spelling alerts
+ASSESSMENT_EXEMPTIONS = {
+    "orientation", "mid year assessment", "mid-year assessment", "midterm assessment",
+    "final assessment", "annual assessment", "diagnostic assessment", "ptm", "showcase",
+}
 
 ORDINAL_TO_ROMAN = {
     "1ST": "I", "FIRST": "I", "ONE": "I",
@@ -142,6 +150,114 @@ INTENTION_RULES: list[tuple[str, tuple[str, ...], str]] = [
 ]
 
 
+def _clean_whitespace(value: Any) -> str:
+    """Normalizes non-breaking spaces and repeated internal whitespace without altering spelling."""
+    if value is None or pd.isna(value):
+        return ""
+    s = re.sub(r"\s+", " ", str(value).replace("\u00A0", " ")).strip()
+    return "" if s.lower() == "nan" else s
+
+
+def _sanitize_master_label(raw: Any, is_sub_module: bool = False) -> str:
+    """
+    Cleans curriculum_master.xlsx labels by removing footnote asterisks ('*'),
+    parenthetical instructions like '**(Select only 3 tours)', and standardizing
+    minor master-sheet spacing ('Robotics &Engineering' -> 'Robotics & Engineering').
+    """
+    s = _clean_whitespace(raw)
+    if not s:
+        return ""
+    # Strip trailing parenthetical notes like '**(Select only 3 tours)' and trailing '*'
+    s = re.sub(r"\*+\s*\([^)]*\)\s*$", "", s).strip()
+    s = re.sub(r"\*+$", "", s).strip()
+    # Normalize spacing around '&' and '-' in master labels
+    s = re.sub(r"\s*&\s*", " & ", s)
+    s = re.sub(r"\s+-\s+", "-", s)
+    if is_sub_module and s.lower() == "data science & al":
+        s = "Data Science & AI"
+    return s
+
+
+def load_curriculum_master(master_path: str | Path | None = None) -> dict[str, Any]:
+    """
+    Loads curriculum_master.xlsx (supports multi-tab 'Grade 1'..'Grade 10' or single-tab format)
+    and returns canonical lookup maps for Modules, Sub Modules, and Activities per grade.
+    """
+    if master_path is None:
+        master_path = Path(__file__).resolve().parent / "curriculum_master.xlsx"
+    else:
+        master_path = Path(master_path)
+
+    if not master_path.exists():
+        return {"loaded": False, "path": str(master_path)}
+
+    xl = pd.ExcelFile(master_path)
+    modules_by_key: dict[str, str] = {}
+    sub_modules_by_key: dict[str, str] = {}
+    activities_by_key: dict[str, str] = {}
+    grade_activities_by_key: dict[str, dict[str, str]] = defaultdict(dict)
+
+    for sheet in xl.sheet_names:
+        df = pd.read_excel(xl, sheet_name=sheet)
+        df.columns = [_clean_whitespace(c) for c in df.columns]
+
+        mod_col = next((c for c in ("Module", "Domain", "MODULE", "DOMAIN") if c in df.columns), None)
+        sub_col = next((c for c in ("Sub Module", "Sub Domain", "SUB MODULE", "SUB DOMAIN") if c in df.columns), None)
+        act_col = next((c for c in ("Activity Name", "Topic Name", "Lesson Plan", "Activity Performed", "Topic") if c in df.columns), None)
+        grd_col = next((c for c in ("Grade", "Class", "GRADE", "CLASS") if c in df.columns), None)
+
+        if not (mod_col or sub_col or act_col):
+            continue
+
+        if mod_col:
+            df[mod_col] = df[mod_col].ffill()
+        if sub_col:
+            df[sub_col] = df[sub_col].ffill()
+
+        sheet_grade = normalize_grade_label(sheet)
+
+        for _, row in df.iterrows():
+            row_grade = normalize_grade_label(row[grd_col]) if grd_col and pd.notna(row[grd_col]) else sheet_grade
+
+            if mod_col and pd.notna(row[mod_col]):
+                m_clean = _sanitize_master_label(row[mod_col], is_sub_module=False)
+                if m_clean:
+                    modules_by_key.setdefault(m_clean.lower(), m_clean)
+
+            if sub_col and pd.notna(row[sub_col]):
+                sm_clean = _sanitize_master_label(row[sub_col], is_sub_module=True)
+                if sm_clean:
+                    sub_modules_by_key.setdefault(sm_clean.lower(), sm_clean)
+
+            if act_col and pd.notna(row[act_col]):
+                a_clean = _sanitize_master_label(row[act_col], is_sub_module=False)
+                if a_clean:
+                    activities_by_key.setdefault(a_clean.lower(), a_clean)
+                    if row_grade:
+                        grade_activities_by_key[row_grade].setdefault(a_clean.lower(), a_clean)
+
+    return {
+        "loaded": True,
+        "path": str(master_path),
+        "modules": modules_by_key,
+        "sub_modules": sub_modules_by_key,
+        "activities": activities_by_key,
+        "grade_activities": dict(grade_activities_by_key),
+    }
+
+
+def _suggest_closest_match(value: str, valid_values: list[str]) -> str:
+    """Finds the closest valid spelling from curriculum_master.xlsx for Gate 1 alerts."""
+    if not value or not valid_values:
+        return ""
+    matches = difflib.get_close_matches(value.lower(), [v.lower() for v in valid_values], n=2, cutoff=0.55)
+    if not matches:
+        return ""
+    lower_to_canon = {v.lower(): v for v in valid_values}
+    suggestions = [f"**`{lower_to_canon[m]}`**" for m in matches if m in lower_to_canon]
+    return f" — Did you mean {' or '.join(suggestions)}?" if suggestions else ""
+
+
 def _col_idx_to_excel_letter(col_idx: int) -> str:
     """Converts 0-based column index (0 -> A, 3 -> D, 26 -> AA) to Excel column letters."""
     result = ""
@@ -212,7 +328,6 @@ def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
         ts = pd.Timestamp(value)
         return ts.normalize() if pd.notna(ts) else pd.NaT
 
-    # Handle numeric Excel serial dates (e.g., 46300)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         if 20000 <= value <= 80000:
             try:
@@ -228,7 +343,6 @@ def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
 
     text_no_time = re.sub(r"\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?$", "", text, flags=re.I).strip()
 
-    # 1. Compact digit patterns with missing slashes:
     m_compact = re.fullmatch(r"(\d{1,2})[/.\-\s]?(\d{2})[/.\-\s]?(\d{4})", text_no_time)
     if m_compact:
         d, m, y = int(m_compact.group(1)), int(m_compact.group(2)), int(m_compact.group(3))
@@ -237,13 +351,12 @@ def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
         except ValueError:
             pass
 
-    # 2. Separated numeric dates with '/', '-', '.', or spaces (supports 2-digit or 4-digit year):
     m_sep = re.fullmatch(r"(\d{1,4})[/.\-\s]+(\d{1,2})[/.\-\s]+(\d{1,4})", text_no_time)
     if m_sep:
         p1, p2, p3 = int(m_sep.group(1)), int(m_sep.group(2)), int(m_sep.group(3))
-        if p1 > 1900:  # YYYY-MM-DD
+        if p1 > 1900:
             y, m, d = p1, p2, p3
-        else:  # DD/MM/YYYY or DD/MM/YY
+        else:
             d, m = p1, p2
             y = p3 + 2000 if p3 < 100 else p3
         try:
@@ -251,7 +364,6 @@ def parse_flexible_date(value: Any) -> pd.Timestamp | pd.NaT:
         except ValueError:
             return pd.NaT
 
-    # 3. Text month names & ordinals (e.g. "5th Oct 2026", "05-October-26", "Oct 5, 2026")
     cleaned_words = re.sub(r"\b(\d{1,2})(?:st|nd|rd|th)\b", r"\1", text_no_time, flags=re.I)
     parsed = pd.to_datetime(cleaned_words, dayfirst=True, errors="coerce")
     if pd.notna(parsed):
@@ -393,13 +505,13 @@ def _covered_sub_modules_for_grade(
 
     grade_acts = activities_df[activities_df["Class"] == grade]
     for sub_module in grade_acts["Sub Module"].tolist():
-        normalized = _normalize_sub_module(sub_module)
+        normalized = _clean_whitespace(sub_module)
         if normalized:
             sub_modules.add(normalized)
 
     if not sub_modules:
         for lesson in lessons:
-            sub_domain = _normalize_sub_module(lesson.get("sub_domain", ""))
+            sub_domain = _clean_whitespace(lesson.get("sub_domain", ""))
             if not sub_domain:
                 continue
             if any(_parse_done_date(status) is not None for status in lesson.get("sections", {}).values()):
@@ -419,65 +531,6 @@ def _find_column(df: pd.DataFrame, *candidates: str) -> str | None:
     return None
 
 
-def _normalize_sub_module(sub_module: Any) -> str:
-    if pd.isna(sub_module):
-        return ""
-    value = str(sub_module)
-    value = value.replace("\u00A0", " ")
-    value = re.sub(r"\s+", " ", value).strip()
-    if not value:
-        return ""
-
-    low = value.lower()
-    if "augument" in low or ("augment" in low and "real" in low):
-        return "Augmented Reality"
-    if "virtual" in low and "real" in low:
-        return "Virtual Reality"
-    if "data science" in low or re.search(r"\bai\b|\bal\b", low):
-        if "data" in low:
-            return "Data Science & AI"
-    if "sci" in low and "tech" in low and "toy" in low:
-        return "Sci-Tech Toys"
-    if "financial" in low and "lit" in low:
-        return "Financial Literacy"
-    if "personality" in low and "dev" in low:
-        return "Personality Development"
-    if "3d" in low and "print" in low:
-        return "3D Printing"
-    if "app" in low and "dev" in low:
-        return "App Development"
-
-    return value
-
-
-def _canonicalize_module_name(value: Any, known: dict[str, str] | None = None) -> str:
-    """Keyword-based module normalization so spacing, '&'/'and', singular/plural,
-    or minor spelling variations always resolve to the exact canonical module key."""
-    if pd.isna(value):
-        return ""
-    cleaned = re.sub(r"\s+", " ", str(value).replace("\u00A0", " ")).strip()
-    if not cleaned:
-        return ""
-
-    target = cleaned.lower()
-
-    if "robot" in target or "engineer" in target or "engg" in target:
-        return "Robotics & Engineering"
-    if "life" in target and "skill" in target:
-        return "Life Skills"
-    if "concept" in target:
-        return "Conceptual"
-    if "tech" in target:
-        return "Technology"
-
-    if known:
-        for canonical in known:
-            if canonical.lower() == target:
-                return canonical
-
-    return cleaned
-
-
 def _normalize_activity(activity: Any) -> str:
     if pd.isna(activity):
         return ""
@@ -490,7 +543,7 @@ def _activity_dedupe_key(row: pd.Series) -> tuple[str, str]:
     activity = _normalize_activity(row.get("Activity Performed", ""))
     if activity:
         return grade, activity
-    domain = _normalize_sub_module(row.get("Sub Module", ""))
+    domain = _clean_whitespace(row.get("Sub Module", ""))
     return grade, domain.lower()
 
 
@@ -587,6 +640,9 @@ class SteamDataAnalyzer:
         if not 1 <= self.academic_year_start_month <= 12:
             raise ValueError("academic_year_start_month must be between 1 and 12")
 
+        master_file = self.config.get("curriculum_master_file")
+        self.master_catalog = load_curriculum_master(master_file)
+
         self._report_start: pd.Timestamp | None = None
         self._report_end: pd.Timestamp | None = None
         self._academic_year_start: pd.Timestamp | None = None
@@ -605,9 +661,65 @@ class SteamDataAnalyzer:
         self.invalid_date_details: list[str] = []
         self.invalid_grade_cells: list[str] = []
         self.single_row_closure_alerts: list[str] = []
+        self.spelling_errors: list[str] = []
         self.auto_healed_dates: list[str] = []
         self.portal_insights: dict[str, Any] = {}
         self._all_holiday_blocks: list[dict[str, Any]] = []
+
+    def _validate_and_canon_label(
+        self,
+        raw_val: Any,
+        field_type: str,
+        location_label: str,
+        grade: str = "",
+    ) -> str:
+        """
+        Validates Module, Sub Module, or Activity against curriculum_master.xlsx.
+        Only normalizes casing & extra spaces; raises a Gate 1 spelling alert if misspelled.
+        """
+        cleaned = _clean_whitespace(raw_val)
+        if not cleaned or not self.master_catalog.get("loaded"):
+            return cleaned
+
+        low = cleaned.lower()
+        if field_type == "Activity" and low in ASSESSMENT_EXEMPTIONS:
+            return cleaned
+
+        if field_type == "Module":
+            lookup = self.master_catalog["modules"]
+            if low in lookup:
+                return lookup[low]
+            suggestion = _suggest_closest_match(cleaned, list(lookup.values()))
+            self.spelling_errors.append(
+                f"{location_label} (`Module`): found **`{cleaned}`**{suggestion}"
+            )
+            return cleaned
+
+        if field_type == "Sub Module":
+            lookup = self.master_catalog["sub_modules"]
+            if low in lookup:
+                return lookup[low]
+            suggestion = _suggest_closest_match(cleaned, list(lookup.values()))
+            self.spelling_errors.append(
+                f"{location_label} (`Sub Module`): found **`{cleaned}`**{suggestion}"
+            )
+            return cleaned
+
+        if field_type == "Activity":
+            all_acts = self.master_catalog["activities"]
+            if low in all_acts:
+                return all_acts[low]
+            # Suggest first from the matching grade's curriculum, falling back to all grades
+            grade_pool = list(self.master_catalog.get("grade_activities", {}).get(grade, {}).values())
+            suggestion = _suggest_closest_match(cleaned, grade_pool) or _suggest_closest_match(
+                cleaned, list(all_acts.values())
+            )
+            self.spelling_errors.append(
+                f"{location_label} (`Activity`): found **`{cleaned}`**{suggestion}"
+            )
+            return cleaned
+
+        return cleaned
 
     def _parse_config_date(self, value: str, label: str) -> pd.Timestamp | None:
         if not value:
@@ -670,6 +782,7 @@ class SteamDataAnalyzer:
         if not self.excel_path.exists():
             raise FileNotFoundError(f"Excel file not found: {self.excel_path}")
 
+        self.spelling_errors = []
         xl = pd.ExcelFile(self.excel_path)
         resolved_fb = find_feedback_sheet_name(xl, self.feedback_sheet)
         if resolved_fb is None:
@@ -703,11 +816,11 @@ class SteamDataAnalyzer:
             )
         if sub_module_col != "Sub Module":
             df = df.rename(columns={sub_module_col: "Sub Module"})
-        df["Sub Module"] = df["Sub Module"].apply(_normalize_sub_module)
+        df["Sub Module"] = df["Sub Module"].apply(_clean_whitespace)
 
         self.has_feedback_module_col = "Module" in df.columns
         if self.has_feedback_module_col:
-            df["Module"] = df["Module"].apply(lambda m: _canonicalize_module_name(m, MODULE_COLOR_MAP))
+            df["Module"] = df["Module"].apply(_clean_whitespace)
 
         pos_col = _find_column(df, "Positive Feedback and Comments", "Positive Feedback", "Comments", "Remarks")
         neg_col = _find_column(df, "Negative Feedback and Comments", "Negative Feedback", "Concerns")
@@ -919,6 +1032,29 @@ class SteamDataAnalyzer:
         df["_execution_signal"] = pd.Series(row_signals, index=df.index)
         df["_pos_clean"] = pd.Series(pos_clean_list, index=df.index)
         df["_neg_clean"] = pd.Series(neg_clean_list, index=df.index)
+
+        # ── Validate Module, Sub Module, and Activity spellings against curriculum_master.xlsx ──
+        if self.master_catalog.get("loaded"):
+            for idx, r in df.iterrows():
+                if r["_resolved_conducted"] != 1:
+                    continue
+                excel_row_num = int(idx) + 2
+                grd_val = str(r["Class"]).strip()
+                loc_lbl = f"`{self.feedback_sheet}` Sheet → **Row {excel_row_num}**"
+
+                if self.has_feedback_module_col and str(r["Module"]).strip():
+                    df.at[idx, "Module"] = self._validate_and_canon_label(
+                        r["Module"], "Module", loc_lbl, grade=grd_val
+                    )
+                if str(r["Sub Module"]).strip():
+                    df.at[idx, "Sub Module"] = self._validate_and_canon_label(
+                        r["Sub Module"], "Sub Module", loc_lbl, grade=grd_val
+                    )
+                if "Activity Performed" in df.columns and pd.notna(r["Activity Performed"]) and str(r["Activity Performed"]).strip():
+                    df.at[idx, "Activity Performed"] = self._validate_and_canon_label(
+                        r["Activity Performed"], "Activity", loc_lbl, grade=grd_val
+                    )
+
         self._prepared_df = df
 
         conducted_flag = df["_resolved_conducted"] == 1
@@ -1192,8 +1328,16 @@ class SteamDataAnalyzer:
 
                 for row_idx in range(2, len(raw)):
                     row = raw.iloc[row_idx]
-                    sub_domain = _normalize_sub_module(row.iloc[1] if len(row) > 1 else "")
-                    lesson = str(row.iloc[2]).strip() if len(row) > 2 and pd.notna(row.iloc[2]) else ""
+                    excel_row_num = row_idx + 1
+                    raw_mod_val = row.iloc[0] if len(row) > 0 else ""
+                    raw_sub_val = row.iloc[1] if len(row) > 1 else ""
+                    raw_les_val = row.iloc[2] if len(row) > 2 else ""
+
+                    loc_lbl = f"Grade Tab **`{sheet_name}`** → **Row {excel_row_num}**"
+                    mod_canon = self._validate_and_canon_label(raw_mod_val, "Module", loc_lbl, grade=grade)
+                    sub_domain = self._validate_and_canon_label(raw_sub_val, "Sub Module", loc_lbl, grade=grade)
+                    lesson = self._validate_and_canon_label(raw_les_val, "Activity", loc_lbl, grade=grade)
+
                     if not sub_domain and not lesson:
                         continue
 
@@ -1210,11 +1354,9 @@ class SteamDataAnalyzer:
                         if cell_str.lower() in PENDING_PLACEHOLDERS:
                             continue
 
-                        excel_row_num = row_idx + 1
                         col_letter = _col_idx_to_excel_letter(col_idx)
                         lesson_lbl = lesson or sub_domain or "Unnamed Lesson"
 
-                        # Validate completion cells in grade sheets so Completion % is never understated
                         m_done = DONE_PATTERN.search(cell_str)
                         if m_done:
                             date_part = m_done.group(1).strip()
@@ -1232,7 +1374,6 @@ class SteamDataAnalyzer:
                                     f"[Lesson: *{lesson_lbl}*]: found `{cell_str}` — invalid date (expected `Done-DD/MM/YYYY`)"
                                 )
                         else:
-                            # Catch typos like 'Done', 'Completed', 'Dnoe-19/08/2026', or bare dates without 'Done-'
                             bare_ts = parse_flexible_date(cell_str)
                             if pd.notna(bare_ts):
                                 canonical_done = f"Done-{bare_ts.strftime('%d/%m/%Y')}"
@@ -1247,9 +1388,8 @@ class SteamDataAnalyzer:
                                 )
 
                     if sub_domain or lesson or sections:
-                        raw_mod = row.iloc[0] if pd.notna(row.iloc[0]) else ""
                         lessons.append({
-                            "module": _canonicalize_module_name(raw_mod, MODULE_COLOR_MAP),
+                            "module": mod_canon,
                             "sub_domain": sub_domain,
                             "lesson": lesson,
                             "sections": sections,
@@ -1282,8 +1422,8 @@ class SteamDataAnalyzer:
         return active if active else ROMAN_GRADES[:1]
 
     def _get_module_color(self, module_name: str, fallback_idx: int = 0) -> str:
-        """Resolve module color via keyword canonicalization with collision-free fallback."""
-        canon = _canonicalize_module_name(module_name, MODULE_COLOR_MAP)
+        """Resolve module color with collision-free fallback."""
+        canon = _clean_whitespace(module_name)
         if canon in MODULE_COLOR_MAP:
             return MODULE_COLOR_MAP[canon]
         return FALLBACK_MODULE_COLORS[fallback_idx % len(FALLBACK_MODULE_COLORS)]
@@ -1313,7 +1453,7 @@ class SteamDataAnalyzer:
         feedback_module_counts: Counter[str] = Counter()
         if self.has_feedback_module_col:
             feedback_module_counts = Counter(
-                _canonicalize_module_name(v, MODULE_COLOR_MAP)
+                _clean_whitespace(v)
                 for v in activities_df["Module"].tolist() if v
             )
         
@@ -1321,14 +1461,14 @@ class SteamDataAnalyzer:
         all_modules: set[str] = set()
         if self.has_feedback_module_col:
             all_modules.update(
-                _canonicalize_module_name(v, MODULE_COLOR_MAP)
+                _clean_whitespace(v)
                 for v in activities_df["Module"].tolist() if v
             )
         
         module_color_assignment: dict[str, str] = {}
         fallback_index = 0
         for module in sorted(all_modules):
-            canon = _canonicalize_module_name(module, MODULE_COLOR_MAP)
+            canon = _clean_whitespace(module)
             if canon in MODULE_COLOR_MAP:
                 module_color_assignment[canon] = MODULE_COLOR_MAP[canon]
             else:
@@ -1342,7 +1482,7 @@ class SteamDataAnalyzer:
             module_counts_for_grade: Counter[str] = Counter()
             if self.has_feedback_module_col:
                 module_counts_for_grade = Counter(
-                    _canonicalize_module_name(v, MODULE_COLOR_MAP)
+                    _clean_whitespace(v)
                     for v in grade_acts["Module"].tolist() if v
                 )
             
@@ -1394,9 +1534,7 @@ class SteamDataAnalyzer:
                 if lesson_done:
                     completed += 1
                     if not self.has_feedback_module_col:
-                        module_name = _canonicalize_module_name(
-                            lesson.get("module") or "", MODULE_COLOR_MAP
-                        )
+                        module_name = _clean_whitespace(lesson.get("module") or "")
                         if module_name:
                             curriculum_module_counts[module_name] += 1
 
@@ -1605,7 +1743,7 @@ class SteamDataAnalyzer:
             module_name = segment["name"]
             if module_name == "Others":
                 continue
-            canon = _canonicalize_module_name(module_name, MODULE_COLOR_MAP)
+            canon = _clean_whitespace(module_name)
             if canon in MODULE_COLOR_MAP:
                 segment["color"] = MODULE_COLOR_MAP[canon]
             else:
@@ -1666,6 +1804,7 @@ class SteamDataAnalyzer:
                 "invalid_date_details": getattr(self, "invalid_date_details", []),
                 "invalid_grade_cells": getattr(self, "invalid_grade_cells", []),
                 "single_row_closure_alerts": getattr(self, "single_row_closure_alerts", []),
+                "spelling_errors": getattr(self, "spelling_errors", []),
                 "auto_healed_dates": getattr(self, "auto_healed_dates", []),
             },
             "portal_insights": self.portal_insights,
