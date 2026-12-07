@@ -906,6 +906,23 @@ with tab_generate:
 
                         # ── GATE 1D: Hard-Block on Empty Reporting Month ──
                         if monthly_kpis.get("total_sessions", 0) == 0 and monthly_kpis.get("total_no_shows", 0) == 0:
+                            spelling_errs = reporting_info.get("spelling_errors", [])
+
+                        # ── GATE 1E: Hard-Block on Module / Sub Module / Activity Spelling Mistakes ──
+                        if spelling_errs:
+                            st.session_state.pop("generated_report", None)
+                            spell_bullets = "\n".join(f"  - {item}" for item in spelling_errs[:25])
+                            extra_note = (
+                                f"\n  - *...and {len(spelling_errs) - 25} more spelling mismatch(es).*"
+                                if len(spelling_errs) > 25
+                                else ""
+                            )
+                            st.error(
+                                f"🛑 **Report Blocked — {len(spelling_errs)} Spelling Mismatch(es) Against Master Curriculum:**\n\n"
+                                f"Please correct the `Module`, `Sub Module`, or `Activity` spelling(s) listed below to match the official CognoSpace curriculum:\n"
+                                f"{spell_bullets}{extra_note}"
+                            )
+                            st.stop()
                             st.session_state.pop("generated_report", None)
                             st.error(
                                 f"🛑 **Report Blocked — No Sessions Found for {date_to.strftime('%B %Y')}:**\n\n"
