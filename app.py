@@ -867,6 +867,7 @@ with tab_generate:
                         invalid_details = reporting_info.get("invalid_date_details", [])
                         grade_sheet_errs = reporting_info.get("invalid_grade_cells", [])
                         single_row_alerts = reporting_info.get("single_row_closure_alerts", [])
+                        spelling_errs = reporting_info.get("spelling_errors", [])
                         monthly_kpis = metrics.get("monthly_kpis", {})
 
                         # ── GATE 1A: Hard-Block on Unparseable Dates in Feedback Tab ──
@@ -904,11 +905,7 @@ with tab_generate:
                             )
                             st.stop()
 
-                        # ── GATE 1D: Hard-Block on Empty Reporting Month ──
-                        if monthly_kpis.get("total_sessions", 0) == 0 and monthly_kpis.get("total_no_shows", 0) == 0:
-                            spelling_errs = reporting_info.get("spelling_errors", [])
-
-                        # ── GATE 1E: Hard-Block on Module / Sub Module / Activity Spelling Mistakes ──
+                        # ── GATE 1D: Hard-Block on Module / Sub Module / Activity Spelling Mistakes ──
                         if spelling_errs:
                             st.session_state.pop("generated_report", None)
                             spell_bullets = "\n".join(f"  - {item}" for item in spelling_errs[:25])
@@ -923,6 +920,9 @@ with tab_generate:
                                 f"{spell_bullets}{extra_note}"
                             )
                             st.stop()
+
+                        # ── GATE 1E: Hard-Block on Empty Reporting Month ──
+                        if monthly_kpis.get("total_sessions", 0) == 0 and monthly_kpis.get("total_no_shows", 0) == 0:
                             st.session_state.pop("generated_report", None)
                             st.error(
                                 f"🛑 **Report Blocked — No Sessions Found for {date_to.strftime('%B %Y')}:**\n\n"
@@ -1383,7 +1383,6 @@ with tab_advisor:
                             for _, r in act_rows.iterrows():
                                 pos_txt = str(r["Positive_Feedback"]).strip()
                                 if pos_txt and pos_txt.lower() not in {"nan", "none", "-", "good", "ok"}:
-                                    # Normalize whitespace/case for deduplication while keeping original text
                                     norm_key = (
                                         str(r["School_Name"]).strip(),
                                         str(r["Grade"]).strip(),
@@ -1515,7 +1514,7 @@ with tab_guide:
 - **Tab Names:** Standard naming uses **`Feedback`** for your session log tab and Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) for grade curriculum tabs — and if someone writes `Grade 3`, `Class IV`, `3`, or `Session Log`, the portal recognizes and maps it automatically.
 - **Holidays, Events & Exams (Log All Scheduled Sessions as `0`):** Never leave a date row empty or summarize a holiday/event/exam in a single row without `Class` details. Enter each individual class/period scheduled for that day and mark **`Class Conducted = 0`** so your **Monthly No-Shows** count is 100% accurate.
 - **Date Format & Grade `Done` Cells:** Standard format is **`DD/MM/YYYY`** in `Feedback` and **`Done-DD/MM/YYYY`** in grade tabs — common typos like missing slashes (`05/102026`, `Done-19/082026`) are repaired automatically, while invalid dates are flagged with exact row/column locations.
-- **Consistent Activity Names:** Use the exact same spelling for an activity across different sections (Section A, B, C) so the system counts it once per grade rather than twice.
+- **Official Curriculum Spellings:** `Module`, `Sub Module`, and `Activity` names must match the official CognoSpace curriculum master list (`curriculum_master.xlsx`). Any spelling typo will block report generation and suggest the closest valid name.
 
         ### 2. Fill All Required Details & Upload on the First Tab
 - Enter your **School Name**, **Academic Year**, **City / Location**, and **Report Date Range** (both dates within the same month).
