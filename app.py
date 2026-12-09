@@ -1091,10 +1091,8 @@ with tab_generate:
                                 "excel_bytes": err_xlsx_bytes,
                                 "file_name": f"{safe_sch}_Validation_Errors_To_Fix.xlsx",
                             }
-                            st.stop()
-
-                        # ── GATE 1E: Hard-Block on Empty Reporting Month ──
-                        if monthly_kpis.get("total_sessions", 0) == 0 and monthly_kpis.get("total_no_shows", 0) == 0:
+                        elif monthly_kpis.get("total_sessions", 0) == 0 and monthly_kpis.get("total_no_shows", 0) == 0:
+                            # ── GATE 1E: Hard-Block on Empty Reporting Month ──
                             status_box.update(label="Blocked: No sessions in selected month.", state="error", expanded=False)
                             st.session_state.pop("generated_report", None)
                             st.error(
@@ -1102,137 +1100,136 @@ with tab_generate:
                                 f"Zero conducted sessions or no-shows were found between **{date_from.strftime('%d/%m/%Y')}** and "
                                 f"**{date_to.strftime('%d/%m/%Y')}**. Please verify your Report Start/End Dates or check your Excel dates."
                             )
-                            st.stop()
-
-                        # Sync only current reporting month's sessions + curriculum status to Master Google Sheet
-                        status_box.write("2/3 Syncing current month to Master Google Sheet...")
-                        session_payload, curriculum_payload = analyzer.build_sync_payload()
-                        rep_start_str = date_from.strftime("%Y-%m-%d")
-                        rep_end_str = date_to.strftime("%Y-%m-%d")
-                        monthly_session_payload = [
-                            s for s in session_payload
-                            if rep_start_str <= s.get("Date", "") <= rep_end_str
-                        ]
-                        sync_ok, sync_msg = sync_school_workbook(
-                            school_name=school_name.strip(),
-                            school_location=school_location.strip(),
-                            academic_year=academic_year,
-                            session_records=monthly_session_payload,
-                            curriculum_records=curriculum_payload,
-                        )
-
-                        status_box.write("3/3 Rendering A3 Executive PDF preview...")
-                        report_month = date_to.strftime("%B")
-                        charts = build_all_charts(metrics, report_month)
-
-                        b64_logo = base64.b64encode(uploaded_school_logo.getvalue()).decode()
-                        mime_logo = uploaded_school_logo.type or "image/png"
-                        school_logo_uri = f"data:{mime_logo};base64,{b64_logo}"
-
-                        act_tmp_dir = tmp_path / "activity_images"
-                        act_tmp_dir.mkdir()
-                        has_any_photos = False
-                        for g, files in grade_photo_uploads.items():
-                            if files:
-                                has_any_photos = True
-                                g_num = ROMAN_GRADES.index(g) + 1
-                                g_folder = act_tmp_dir / f"grade{g_num}"
-                                g_folder.mkdir(exist_ok=True)
-                                for f_idx, f_obj in enumerate(files):
-                                    (g_folder / f"img_{f_idx}_{f_obj.name}").write_bytes(f_obj.getvalue())
-
-                        gallery_rows, rows, distribution, block_h = [], 0, [], 250
-                        if has_any_photos:
-                            temp_gallery = build_activity_gallery(act_tmp_dir, max_images=6)
-                            max_cols, rows, distribution = calculate_optimal_grid(len(temp_gallery))
-                            available_height = 1088 - 50
-                            available_width = 1587 - 36
-                            block_h = int((available_height - max(0, rows - 1)) / max(1, rows)) - 8
-                            cursor = 0
-                            for row_count in distribution:
-                                row_block_w = int((available_width - 12) / row_count) - 8
-                                row_gallery = build_activity_gallery(
-                                    act_tmp_dir,
-                                    block_w=row_block_w,
-                                    block_h=block_h,
-                                    title_h=18,
-                                    pad=8,
-                                    gap=4,
-                                    max_images=6,
-                                    jpeg_quality=90,
-                                )
-                                gallery_rows.append(row_gallery[cursor : cursor + row_count])
-                                cursor += row_count
-
-                        context = {
-                            "school_name": school_name.strip(),
-                            "school_location": school_location.strip(),
-                            "academic_year": academic_year,
-                            "company_name": "CognoSpace Experiential Learning",
-                            "report_subtitle": "Experiential Learning Progress Across All Grades",
-                            "school_logo": school_logo_uri,
-                            "company_logo": path_to_data_uri(ROOT / "logos" / "company_logo.png"),
-                            "report_month": report_month,
-                            "hex_photo_strip": "",
-                            "observation_icons": [icon_observation(i) for i in range(4)],
-                            "gallery_rows": gallery_rows,
-                            "gallery_rows_count": rows,
-                            "gallery_distribution": distribution,
-                            "block_h": block_h,
-                            "icon_camera": icon_camera_outline(),
-                            "icon_gallery": icon_gallery_outline(),
-                            **charts,
-                            **metrics,
-                        }
-
-                        env = Environment(
-                            loader=FileSystemLoader(str(ROOT / "templates")),
-                            autoescape=select_autoescape(["html"]),
-                        )
-
-                        p1_html = env.get_template("steam_report.html").render(**context)
-                        p1_html_path = tmp_path / "page1.html"
-                        p1_pdf_path = tmp_path / "page1.pdf"
-                        p1_html_path.write_text(p1_html, encoding="utf-8")
-
-                        if not render_html_to_pdf(p1_html_path, p1_pdf_path):
-                            status_box.update(label="PDF rendering failed.", state="error", expanded=False)
-                            st.session_state.pop("generated_report", None)
-                            st.error("❌ PDF generation failed on the server. Please verify `packages.txt` includes `chromium`.")
                         else:
-                            writer = PdfWriter()
-                            writer.append(str(p1_pdf_path))
+                            # Sync only current reporting month's sessions + curriculum status to Master Google Sheet
+                            status_box.write("2/3 Syncing current month to Master Google Sheet...")
+                            session_payload, curriculum_payload = analyzer.build_sync_payload()
+                            rep_start_str = date_from.strftime("%Y-%m-%d")
+                            rep_end_str = date_to.strftime("%Y-%m-%d")
+                            monthly_session_payload = [
+                                s for s in session_payload
+                                if rep_start_str <= s.get("Date", "") <= rep_end_str
+                            ]
+                            sync_ok, sync_msg = sync_school_workbook(
+                                school_name=school_name.strip(),
+                                school_location=school_location.strip(),
+                                academic_year=academic_year,
+                                session_records=monthly_session_payload,
+                                curriculum_records=curriculum_payload,
+                            )
 
-                            p2_html = None
-                            if gallery_rows:
-                                p2_html = env.get_template("steam_report_gallery.html").render(**context)
-                                p2_html_path = tmp_path / "page2.html"
-                                p2_pdf_path = tmp_path / "page2.pdf"
-                                p2_html_path.write_text(p2_html, encoding="utf-8")
-                                if render_html_to_pdf(p2_html_path, p2_pdf_path):
-                                    writer.append(str(p2_pdf_path))
+                            status_box.write("3/3 Rendering A3 Executive PDF preview...")
+                            report_month = date_to.strftime("%B")
+                            charts = build_all_charts(metrics, report_month)
 
-                            final_buf = io.BytesIO()
-                            writer.write(final_buf)
-                            final_pdf_bytes = final_buf.getvalue()
+                            b64_logo = base64.b64encode(uploaded_school_logo.getvalue()).decode()
+                            mime_logo = uploaded_school_logo.type or "image/png"
+                            school_logo_uri = f"data:{mime_logo};base64,{b64_logo}"
 
-                            safe_name = "".join(c if c.isalnum() else "_" for c in school_name.strip())
-                            st.session_state["generated_report"] = {
+                            act_tmp_dir = tmp_path / "activity_images"
+                            act_tmp_dir.mkdir()
+                            has_any_photos = False
+                            for g, files in grade_photo_uploads.items():
+                                if files:
+                                    has_any_photos = True
+                                    g_num = ROMAN_GRADES.index(g) + 1
+                                    g_folder = act_tmp_dir / f"grade{g_num}"
+                                    g_folder.mkdir(exist_ok=True)
+                                    for f_idx, f_obj in enumerate(files):
+                                        (g_folder / f"img_{f_idx}_{f_obj.name}").write_bytes(f_obj.getvalue())
+
+                            gallery_rows, rows, distribution, block_h = [], 0, [], 250
+                            if has_any_photos:
+                                temp_gallery = build_activity_gallery(act_tmp_dir, max_images=6)
+                                max_cols, rows, distribution = calculate_optimal_grid(len(temp_gallery))
+                                available_height = 1088 - 50
+                                available_width = 1587 - 36
+                                block_h = int((available_height - max(0, rows - 1)) / max(1, rows)) - 8
+                                cursor = 0
+                                for row_count in distribution:
+                                    row_block_w = int((available_width - 12) / row_count) - 8
+                                    row_gallery = build_activity_gallery(
+                                        act_tmp_dir,
+                                        block_w=row_block_w,
+                                        block_h=block_h,
+                                        title_h=18,
+                                        pad=8,
+                                        gap=4,
+                                        max_images=6,
+                                        jpeg_quality=90,
+                                    )
+                                    gallery_rows.append(row_gallery[cursor : cursor + row_count])
+                                    cursor += row_count
+
+                            context = {
                                 "school_name": school_name.strip(),
-                                "report_month": report_month,
+                                "school_location": school_location.strip(),
                                 "academic_year": academic_year,
-                                "file_name": f"{safe_name}_CognoSpace_Dashboard_{report_month}.pdf",
-                                "pdf_bytes": final_pdf_bytes,
-                                "p1_html": p1_html,
-                                "p2_html": p2_html,
-                                "monthly_kpis": metrics["monthly_kpis"],
-                                "cumulative_kpis": metrics["cumulative_kpis"],
-                                "reporting": metrics.get("reporting", {}),
-                                "portal_insights": metrics.get("portal_insights", {}),
-                                "sync_ok": sync_ok,
-                                "sync_msg": sync_msg,
+                                "company_name": "CognoSpace Experiential Learning",
+                                "report_subtitle": "Experiential Learning Progress Across All Grades",
+                                "school_logo": school_logo_uri,
+                                "company_logo": path_to_data_uri(ROOT / "logos" / "company_logo.png"),
+                                "report_month": report_month,
+                                "hex_photo_strip": "",
+                                "observation_icons": [icon_observation(i) for i in range(4)],
+                                "gallery_rows": gallery_rows,
+                                "gallery_rows_count": rows,
+                                "gallery_distribution": distribution,
+                                "block_h": block_h,
+                                "icon_camera": icon_camera_outline(),
+                                "icon_gallery": icon_gallery_outline(),
+                                **charts,
+                                **metrics,
                             }
-                            status_box.update(label="Report preview ready!", state="complete", expanded=False)
+
+                            env = Environment(
+                                loader=FileSystemLoader(str(ROOT / "templates")),
+                                autoescape=select_autoescape(["html"]),
+                            )
+
+                            p1_html = env.get_template("steam_report.html").render(**context)
+                            p1_html_path = tmp_path / "page1.html"
+                            p1_pdf_path = tmp_path / "page1.pdf"
+                            p1_html_path.write_text(p1_html, encoding="utf-8")
+
+                            if not render_html_to_pdf(p1_html_path, p1_pdf_path):
+                                status_box.update(label="PDF rendering failed.", state="error", expanded=False)
+                                st.session_state.pop("generated_report", None)
+                                st.error("❌ PDF generation failed on the server. Please verify `packages.txt` includes `chromium`.")
+                            else:
+                                writer = PdfWriter()
+                                writer.append(str(p1_pdf_path))
+
+                                p2_html = None
+                                if gallery_rows:
+                                    p2_html = env.get_template("steam_report_gallery.html").render(**context)
+                                    p2_html_path = tmp_path / "page2.html"
+                                    p2_pdf_path = tmp_path / "page2.pdf"
+                                    p2_html_path.write_text(p2_html, encoding="utf-8")
+                                    if render_html_to_pdf(p2_html_path, p2_pdf_path):
+                                        writer.append(str(p2_pdf_path))
+
+                                final_buf = io.BytesIO()
+                                writer.write(final_buf)
+                                final_pdf_bytes = final_buf.getvalue()
+
+                                safe_name = "".join(c if c.isalnum() else "_" for c in school_name.strip())
+                                st.session_state["generated_report"] = {
+                                    "school_name": school_name.strip(),
+                                    "report_month": report_month,
+                                    "academic_year": academic_year,
+                                    "file_name": f"{safe_name}_CognoSpace_Dashboard_{report_month}.pdf",
+                                    "pdf_bytes": final_pdf_bytes,
+                                    "p1_html": p1_html,
+                                    "p2_html": p2_html,
+                                    "monthly_kpis": metrics["monthly_kpis"],
+                                    "cumulative_kpis": metrics["cumulative_kpis"],
+                                    "reporting": metrics.get("reporting", {}),
+                                    "portal_insights": metrics.get("portal_insights", {}),
+                                    "sync_ok": sync_ok,
+                                    "sync_msg": sync_msg,
+                                }
+                                status_box.update(label="Report preview ready!", state="complete", expanded=False)
                 except KeyError as ke:
                     status_box.update(label="Missing column in Excel.", state="error", expanded=False)
                     st.session_state.pop("generated_report", None)
