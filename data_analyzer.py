@@ -266,14 +266,44 @@ def load_curriculum_master(master_path: str | Path | None = None) -> dict[str, A
 
 
 def _suggest_closest_match(value: str, key_to_canon: dict[str, str]) -> str:
-    """Finds the closest valid spelling from curriculum_master.xlsx for Gate 1 alerts."""
+    """Finds the closest valid spelling (including acronyms like AR -> Augmented Reality) for Gate 1 alerts."""
     if not value or not key_to_canon:
         return ""
-    matches = difflib.get_close_matches(_typography_key(value), list(key_to_canon.keys()), n=2, cutoff=0.55)
-    if not matches:
+
+    t_val = _typography_key(value)
+    alpha_only = re.sub(r"[^a-z0-9]", "", t_val)
+    ranked: list[str] = []
+
+    # 1. Exact acronym / initialism match (e.g., "AR" -> "Augmented Reality", "VR" -> "Virtual Reality")
+    if 2 <= len(alpha_only) <= 6:
+        for k, canon in key_to_canon.items():
+            words = [w for w in re.split(r"[^a-z0-9]+", k) if w]
+            initials = "".join(w[0] for w in words)
+            if alpha_only == initials and canon not in ranked:
+                ranked.append(canon)
+
+    # 2. Whole-word / substring match (e.g., "Fractions" -> "How Many Parts?-Fractions")
+    if len(ranked) < 2 and len(t_val) >= 3:
+        for k, canon in key_to_canon.items():
+            if re.search(rf"\b{re.escape(t_val)}\b", k) and canon not in ranked:
+                ranked.append(canon)
+                if len(ranked) >= 2:
+                    break
+
+    # 3. Fuzzy character similarity (cutoff lowered to 0.45 for better recall)
+    if len(ranked) < 2:
+        matches = difflib.get_close_matches(t_val, list(key_to_canon.keys()), n=2, cutoff=0.45)
+        for m in matches:
+            canon = key_to_canon[m]
+            if canon not in ranked:
+                ranked.append(canon)
+                if len(ranked) >= 2:
+                    break
+
+    if not ranked:
         return ""
-    suggestions = [f"**`{key_to_canon[m]}`**" for m in matches if m in key_to_canon]
-    return f" — Did you mean {' or '.join(suggestions)}?" if suggestions else ""
+    suggestions = [f"**`{c}`**" for c in ranked[:2]]
+    return f" — Did you mean {' or '.join(suggestions)}?"
 
 
 def _col_idx_to_excel_letter(col_idx: int) -> str:
