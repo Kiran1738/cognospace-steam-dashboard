@@ -158,6 +158,18 @@ def _clean_whitespace(value: Any) -> str:
     return "" if s.lower() == "nan" else s
 
 
+def _typography_key(text: str) -> str:
+    """
+    Normalizes purely typographic punctuation (curly vs straight apostrophes,
+    spaces around hyphens/colons) for lookup matching without altering letter spelling.
+    """
+    s = _clean_whitespace(text).lower()
+    s = s.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    s = re.sub(r"\s*[-–—]\s*", "-", s)
+    s = re.sub(r"\s*:\s*", ":", s)
+    return s
+
+
 def _sanitize_master_label(raw: Any, is_sub_module: bool = False) -> str:
     """
     Cleans curriculum_master.xlsx labels by removing footnote asterisks ('*'),
@@ -222,19 +234,20 @@ def load_curriculum_master(master_path: str | Path | None = None) -> dict[str, A
             if mod_col and pd.notna(row[mod_col]):
                 m_clean = _sanitize_master_label(row[mod_col], is_sub_module=False)
                 if m_clean:
-                    modules_by_key.setdefault(m_clean.lower(), m_clean)
+                    modules_by_key.setdefault(_typography_key(m_clean), m_clean)
 
             if sub_col and pd.notna(row[sub_col]):
                 sm_clean = _sanitize_master_label(row[sub_col], is_sub_module=True)
                 if sm_clean:
-                    sub_modules_by_key.setdefault(sm_clean.lower(), sm_clean)
+                    sub_modules_by_key.setdefault(_typography_key(sm_clean), sm_clean)
 
             if act_col and pd.notna(row[act_col]):
                 a_clean = _sanitize_master_label(row[act_col], is_sub_module=False)
                 if a_clean:
-                    activities_by_key.setdefault(a_clean.lower(), a_clean)
+                    t_key = _typography_key(a_clean)
+                    activities_by_key.setdefault(t_key, a_clean)
                     if row_grade:
-                        grade_activities_by_key[row_grade].setdefault(a_clean.lower(), a_clean)
+                        grade_activities_by_key[row_grade].setdefault(t_key, a_clean)
 
     return {
         "loaded": True,
@@ -250,11 +263,11 @@ def _suggest_closest_match(value: str, valid_values: list[str]) -> str:
     """Finds the closest valid spelling from curriculum_master.xlsx for Gate 1 alerts."""
     if not value or not valid_values:
         return ""
-    matches = difflib.get_close_matches(value.lower(), [v.lower() for v in valid_values], n=2, cutoff=0.55)
+    key_to_canon = {_typography_key(v): v for v in valid_values}
+    matches = difflib.get_close_matches(_typography_key(value), list(key_to_canon.keys()), n=2, cutoff=0.55)
     if not matches:
         return ""
-    lower_to_canon = {v.lower(): v for v in valid_values}
-    suggestions = [f"**`{lower_to_canon[m]}`**" for m in matches if m in lower_to_canon]
+    suggestions = [f"**`{key_to_canon[m]}`**" for m in matches if m in key_to_canon]
     return f" — Did you mean {' or '.join(suggestions)}?" if suggestions else ""
 
 
@@ -534,7 +547,7 @@ def _find_column(df: pd.DataFrame, *candidates: str) -> str | None:
 def _normalize_activity(activity: Any) -> str:
     if pd.isna(activity):
         return ""
-    return re.sub(r"\s+", " ", str(activity).strip()).lower()
+    return _typography_key(str(activity))
 
 
 def _activity_dedupe_key(row: pd.Series) -> tuple[str, str]:
@@ -544,7 +557,7 @@ def _activity_dedupe_key(row: pd.Series) -> tuple[str, str]:
     if activity:
         return grade, activity
     domain = _clean_whitespace(row.get("Sub Module", ""))
-    return grade, domain.lower()
+    return grade, _typography_key(domain)
 
 
 def _dedupe_activities(df: pd.DataFrame) -> pd.DataFrame:
@@ -675,20 +688,21 @@ class SteamDataAnalyzer:
     ) -> str:
         """
         Validates Module, Sub Module, or Activity against curriculum_master.xlsx.
-        Only normalizes casing & extra spaces; raises a Gate 1 spelling alert if misspelled.
+        Ignores casing, extra whitespace, and typographic punctuation (curly quotes, hyphen spacing);
+        raises a Gate 1 spelling alert if actual letter spelling differs.
         """
         cleaned = _clean_whitespace(raw_val)
         if not cleaned or not self.master_catalog.get("loaded"):
             return cleaned
 
-        low = cleaned.lower()
-        if field_type == "Activity" and low in ASSESSMENT_EXEMPTIONS:
+        t_key = _typography_key(cleaned)
+        if field_type == "Activity" and t_key in ASSESSMENT_EXEMPTIONS:
             return cleaned
 
         if field_type == "Module":
             lookup = self.master_catalog["modules"]
-            if low in lookup:
-                return lookup[low]
+            if t_key in lookup:
+                return lookup[t_key]
             suggestion = _suggest_closest_match(cleaned, list(lookup.values()))
             self.spelling_errors.append(
                 f"{location_label} (`Module`): found **`{cleaned}`**{suggestion}"
@@ -697,8 +711,8 @@ class SteamDataAnalyzer:
 
         if field_type == "Sub Module":
             lookup = self.master_catalog["sub_modules"]
-            if low in lookup:
-                return lookup[low]
+            if t_key in lookup:
+                return lookup[t_key]
             suggestion = _suggest_closest_match(cleaned, list(lookup.values()))
             self.spelling_errors.append(
                 f"{location_label} (`Sub Module`): found **`{cleaned}`**{suggestion}"
@@ -707,8 +721,8 @@ class SteamDataAnalyzer:
 
         if field_type == "Activity":
             all_acts = self.master_catalog["activities"]
-            if low in all_acts:
-                return all_acts[low]
+            if t_key in all_acts:
+                return all_acts[t_key]
             # Suggest first from the matching grade's curriculum, falling back to all grades
             grade_pool = list(self.master_catalog.get("grade_activities", {}).get(grade, {}).values())
             suggestion = _suggest_closest_match(cleaned, grade_pool) or _suggest_closest_match(
