@@ -18,6 +18,7 @@ import pandas as pd
 ROMAN_GRADES = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
 ROMAN_TO_NUM = {g: i + 1 for i, g in enumerate(ROMAN_GRADES)}
 
+_MASTER_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 
 SUB_MODULE_COLORS = [
     "#27AE60", "#F39C12", "#1E88E5", "#9C27B0",
@@ -179,10 +180,8 @@ def _sanitize_master_label(raw: Any, is_sub_module: bool = False) -> str:
     s = _clean_whitespace(raw)
     if not s:
         return ""
-    # Strip trailing parenthetical notes like '**(Select only 3 tours)' and trailing '*'
     s = re.sub(r"\*+\s*\([^)]*\)\s*$", "", s).strip()
     s = re.sub(r"\*+$", "", s).strip()
-    # Normalize spacing around '&' and '-' in master labels
     s = re.sub(r"\s*&\s*", " & ", s)
     s = re.sub(r"\s+-\s+", "-", s)
     if is_sub_module and s.lower() == "data science & al":
@@ -192,7 +191,7 @@ def _sanitize_master_label(raw: Any, is_sub_module: bool = False) -> str:
 
 def load_curriculum_master(master_path: str | Path | None = None) -> dict[str, Any]:
     """
-    Loads curriculum_master.xlsx (supports multi-tab 'Grade 1'..'Grade 10' or single-tab format)
+    Loads curriculum_master.xlsx (cached by file mtime for instant repeated runs)
     and returns canonical lookup maps for Modules, Sub Modules, and Activities per grade.
     """
     if master_path is None:
@@ -202,6 +201,11 @@ def load_curriculum_master(master_path: str | Path | None = None) -> dict[str, A
 
     if not master_path.exists():
         return {"loaded": False, "path": str(master_path)}
+
+    cache_key = str(master_path.resolve())
+    mtime = master_path.stat().st_mtime
+    if cache_key in _MASTER_CACHE and _MASTER_CACHE[cache_key][0] == mtime:
+        return _MASTER_CACHE[cache_key][1]
 
     xl = pd.ExcelFile(master_path)
     modules_by_key: dict[str, str] = {}
@@ -249,7 +253,7 @@ def load_curriculum_master(master_path: str | Path | None = None) -> dict[str, A
                     if row_grade:
                         grade_activities_by_key[row_grade].setdefault(t_key, a_clean)
 
-    return {
+    result = {
         "loaded": True,
         "path": str(master_path),
         "modules": modules_by_key,
@@ -257,13 +261,14 @@ def load_curriculum_master(master_path: str | Path | None = None) -> dict[str, A
         "activities": activities_by_key,
         "grade_activities": dict(grade_activities_by_key),
     }
+    _MASTER_CACHE[cache_key] = (mtime, result)
+    return result
 
 
-def _suggest_closest_match(value: str, valid_values: list[str]) -> str:
+def _suggest_closest_match(value: str, key_to_canon: dict[str, str]) -> str:
     """Finds the closest valid spelling from curriculum_master.xlsx for Gate 1 alerts."""
-    if not value or not valid_values:
+    if not value or not key_to_canon:
         return ""
-    key_to_canon = {_typography_key(v): v for v in valid_values}
     matches = difflib.get_close_matches(_typography_key(value), list(key_to_canon.keys()), n=2, cutoff=0.55)
     if not matches:
         return ""
@@ -655,6 +660,7 @@ class SteamDataAnalyzer:
 
         master_file = self.config.get("curriculum_master_file")
         self.master_catalog = load_curriculum_master(master_file)
+        self._suggestion_cache: dict[tuple[str, str, str], str] = {}
 
         self._report_start: pd.Timestamp | None = None
         self._report_end: pd.Timestamp | None = None
@@ -678,6 +684,12 @@ class SteamDataAnalyzer:
         self.auto_healed_dates: list[str] = []
         self.portal_insights: dict[str, Any] = {}
         self._all_holiday_blocks: list[dict[str, Any]] = []
+
+    def _cached_suggestion(self, field_type: str, grade: str, cleaned: str, pool: dict[str, str]) -> str:
+        cache_k = (field_type, grade, _typography_key(cleaned))
+        if cache_k not in self._suggestion_cache:
+            self._suggestion_cache[cache_k] = _suggest_closest_match(cleaned, pool)
+        return self._suggestion_cache[cache_k]
 
     def _validate_and_canon_label(
         self,
@@ -703,7 +715,7 @@ class SteamDataAnalyzer:
             lookup = self.master_catalog["modules"]
             if t_key in lookup:
                 return lookup[t_key]
-            suggestion = _suggest_closest_match(cleaned, list(lookup.values()))
+            suggestion = self._cached_suggestion("Module", "", cleaned, lookup)
             self.spelling_errors.append(
                 f"{location_label} (`Module`): found **`{cleaned}`**{suggestion}"
             )
@@ -713,7 +725,7 @@ class SteamDataAnalyzer:
             lookup = self.master_catalog["sub_modules"]
             if t_key in lookup:
                 return lookup[t_key]
-            suggestion = _suggest_closest_match(cleaned, list(lookup.values()))
+            suggestion = self._cached_suggestion("Sub Module", "", cleaned, lookup)
             self.spelling_errors.append(
                 f"{location_label} (`Sub Module`): found **`{cleaned}`**{suggestion}"
             )
@@ -723,10 +735,9 @@ class SteamDataAnalyzer:
             all_acts = self.master_catalog["activities"]
             if t_key in all_acts:
                 return all_acts[t_key]
-            # Suggest first from the matching grade's curriculum, falling back to all grades
-            grade_pool = list(self.master_catalog.get("grade_activities", {}).get(grade, {}).values())
-            suggestion = _suggest_closest_match(cleaned, grade_pool) or _suggest_closest_match(
-                cleaned, list(all_acts.values())
+            grade_pool = self.master_catalog.get("grade_activities", {}).get(grade, {})
+            suggestion = self._cached_suggestion("Activity", grade, cleaned, grade_pool) or self._cached_suggestion(
+                "Activity", "ALL", cleaned, all_acts
             )
             self.spelling_errors.append(
                 f"{location_label} (`Activity`): found **`{cleaned}`**{suggestion}"
