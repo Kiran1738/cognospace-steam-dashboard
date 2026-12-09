@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 from pypdf import PdfWriter
 
@@ -573,6 +574,184 @@ def build_sample_excel_bytes() -> bytes:
     return buf.getvalue()
 
 
+def _strip_md(text: str) -> str:
+    """Removes Markdown bold/code markers so exported Excel cells are clean plain text."""
+    return re.sub(r"[`*]+", "", str(text)).strip()
+
+
+def _parse_structured_errors(
+    invalid_details: list[str],
+    grade_sheet_errs: list[str],
+    single_row_alerts: list[str],
+    spelling_errs: list[str],
+) -> list[dict[str, str]]:
+    """Converts Gate 1A–1D error strings into clean tabular rows for Excel export & on-screen preview."""
+    rows: list[dict[str, str]] = []
+
+    for item in invalid_details:
+        clean = _strip_md(item)
+        m = re.match(r"^(.+?)\s*Sheet\s*→\s*Row\s*(\d+)\s*\((.+)\)$", clean)
+        if m:
+            rows.append({
+                "Error Category": "Invalid Session Date",
+                "Tab / Sheet": m.group(1).strip(),
+                "Row": m.group(2).strip(),
+                "Column / Field": "Date",
+                "Current Value": m.group(3).strip(),
+                "How to Fix": "Enter a valid calendar date in DD/MM/YYYY format.",
+            })
+        else:
+            rows.append({
+                "Error Category": "Invalid Session Date",
+                "Tab / Sheet": "Feedback",
+                "Row": "—",
+                "Column / Field": "Date",
+                "Current Value": clean,
+                "How to Fix": "Enter a valid calendar date in DD/MM/YYYY format.",
+            })
+
+    for item in grade_sheet_errs:
+        clean = _strip_md(item)
+        m = re.match(
+            r"^Grade Tab\s+(.+?)\s*→\s*Row\s*(\d+),\s*Col\s*([A-Z]+)\s*\(Section\s*(.+?)\)\s*\[Lesson:\s*(.+?)\]:\s*found\s*(.+?)\s*—\s*(.+)$",
+            clean,
+        )
+        if m:
+            rows.append({
+                "Error Category": "Invalid Grade Completion Cell",
+                "Tab / Sheet": m.group(1).strip(),
+                "Row": m.group(2).strip(),
+                "Column / Field": f"Col {m.group(3).strip()} (Section {m.group(4).strip()})",
+                "Current Value": f"{m.group(6).strip()} [Lesson: {m.group(5).strip()}]",
+                "How to Fix": m.group(7).strip().capitalize(),
+            })
+        else:
+            rows.append({
+                "Error Category": "Invalid Grade Completion Cell",
+                "Tab / Sheet": "Grade Tab",
+                "Row": "—",
+                "Column / Field": "Section",
+                "Current Value": clean,
+                "How to Fix": "Use Done-DD/MM/YYYY format (or leave blank if pending).",
+            })
+
+    for item in single_row_alerts:
+        clean = _strip_md(item)
+        m = re.match(r"^(.+?)\s*Sheet\s*→\s*Row\s*(\d+)\s*\((.+?)\):\s*(.+)$", clean)
+        if m:
+            rows.append({
+                "Error Category": "Incomplete / Summary Row",
+                "Tab / Sheet": m.group(1).strip(),
+                "Row": m.group(2).strip(),
+                "Column / Field": "Class / Section / Time",
+                "Current Value": m.group(3).strip(),
+                "How to Fix": m.group(4).strip(),
+            })
+        else:
+            rows.append({
+                "Error Category": "Incomplete / Summary Row",
+                "Tab / Sheet": "Feedback",
+                "Row": "—",
+                "Column / Field": "Class / Section / Time",
+                "Current Value": clean,
+                "How to Fix": "List each scheduled session with Class and Class Conducted = 0.",
+            })
+
+    for item in spelling_errs:
+        clean = _strip_md(item)
+        m = re.match(
+            r"^(.+?)\s*→\s*Row\s*(\d+)\s*\((.+?)\):\s*found\s*(.+?)(?:\s*—\s*(Did you mean.+))?$",
+            clean,
+        )
+        if m:
+            tab_lbl = m.group(1).replace("Sheet", "").replace("Grade Tab", "").strip()
+            rows.append({
+                "Error Category": "Curriculum Spelling Mismatch",
+                "Tab / Sheet": tab_lbl,
+                "Row": m.group(2).strip(),
+                "Column / Field": m.group(3).strip(),
+                "Current Value": m.group(4).strip(),
+                "How to Fix": m.group(5).strip() if m.group(5) else "Match exact name in Valid_Curriculum_Reference tab.",
+            })
+        else:
+            rows.append({
+                "Error Category": "Curriculum Spelling Mismatch",
+                "Tab / Sheet": "—",
+                "Row": "—",
+                "Column / Field": "Module / Sub Module / Activity",
+                "Current Value": clean,
+                "How to Fix": "Match exact name in Valid_Curriculum_Reference tab.",
+            })
+
+    return rows
+
+
+def build_validation_errors_excel(
+    error_rows: list[dict[str, str]],
+    master_catalog: dict | None = None,
+) -> bytes:
+    """Builds a multi-tab Excel checklist of all workbook errors + official curriculum reference names."""
+    buf = io.BytesIO()
+    df_errs = pd.DataFrame(error_rows)
+
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        df_errs.to_excel(writer, sheet_name="Errors_To_Fix", index=False)
+        ws = writer.sheets["Errors_To_Fix"]
+
+        header_fill = PatternFill(start_color="1F3C68", end_color="1F3C68", fill_type="solid")
+        header_font = Font(color="FFFFFF", bold=True)
+        for col_idx in range(1, len(df_errs.columns) + 1):
+            cell = ws.cell(row=1, column=col_idx)
+            cell.fill = header_fill
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+
+        col_widths = {"A": 28, "B": 16, "C": 10, "D": 24, "E": 34, "F": 54}
+        for col_letter, width in col_widths.items():
+            ws.column_dimensions[col_letter].width = width
+
+        for row_idx in range(2, len(df_errs) + 2):
+            for col_idx in range(1, len(df_errs.columns) + 1):
+                ws.cell(row=row_idx, column=col_idx).alignment = Alignment(
+                    horizontal="left", vertical="top", wrap_text=True
+                )
+
+        # Tab 2: Official Curriculum Reference so teachers can copy-paste valid spellings easily
+        if master_catalog and master_catalog.get("loaded"):
+            ref_rows: list[dict[str, str]] = []
+            for grd, acts_map in sorted(master_catalog.get("grade_activities", {}).items()):
+                for act_name in sorted(acts_map.values()):
+                    ref_rows.append({"Grade": grd, "Valid Activity Name": act_name})
+            if not ref_rows:
+                for act_name in sorted(master_catalog.get("activities", {}).values()):
+                    ref_rows.append({"Grade": "All", "Valid Activity Name": act_name})
+
+            mods = sorted(master_catalog.get("modules", {}).values())
+            subs = sorted(master_catalog.get("sub_modules", {}).values())
+            max_len = max(len(ref_rows), len(mods), len(subs), 1)
+            combined_ref = []
+            for i in range(max_len):
+                combined_ref.append({
+                    "Valid Module": mods[i] if i < len(mods) else "",
+                    "Valid Sub Module": subs[i] if i < len(subs) else "",
+                    "Grade": ref_rows[i]["Grade"] if i < len(ref_rows) else "",
+                    "Valid Activity Name": ref_rows[i]["Valid Activity Name"] if i < len(ref_rows) else "",
+                })
+            df_ref = pd.DataFrame(combined_ref)
+            df_ref.to_excel(writer, sheet_name="Valid_Curriculum_Reference", index=False)
+            ws_ref = writer.sheets["Valid_Curriculum_Reference"]
+            for col_idx in range(1, 5):
+                c = ws_ref.cell(row=1, column=col_idx)
+                c.fill = header_fill
+                c.font = header_font
+            ws_ref.column_dimensions["A"].width = 26
+            ws_ref.column_dimensions["B"].width = 28
+            ws_ref.column_dimensions["C"].width = 10
+            ws_ref.column_dimensions["D"].width = 42
+
+    return buf.getvalue()
+
+
 # ── Top Official Header (Unified Single-Banner Design) ──
 company_logo_file = ROOT / "logos" / "company_logo.png"
 logo_html = ""
@@ -787,6 +966,7 @@ with tab_generate:
 
     if st.button("🚀 Generate & Preview Monthly Report", type="primary", use_container_width=True):
         st.session_state["confirm_report_accuracy"] = False
+        st.session_state.pop("validation_report", None)
 
         missing_fields: list[str] = []
         if not school_name or not school_name.strip():
@@ -870,55 +1050,34 @@ with tab_generate:
                         spelling_errs = reporting_info.get("spelling_errors", [])
                         monthly_kpis = metrics.get("monthly_kpis", {})
 
-                        # ── GATE 1A: Hard-Block on Unparseable Dates in Feedback Tab ──
-                        if invalid_dates > 0:
-                            st.session_state.pop("generated_report", None)
-                            detail_bullets = "\n".join(f"  - {item}" for item in invalid_details)
-                            st.error(
-                                f"🛑 **Report Blocked — {invalid_dates} Invalid Date Cell(s) Found in Session Log:**\n\n"
-                                f"To prevent sharing inaccurate numbers with the school, please fix these rows in your Excel file and re-upload:\n"
-                                f"{detail_bullets}"
-                            )
-                            st.stop()
+                        # ── UNIFIED GATE 1 (1A–1D): Collect ALL Errors Together for Single-Pass Fixing ──
+                        structured_errors = _parse_structured_errors(
+                            invalid_details=invalid_details if invalid_dates > 0 else [],
+                            grade_sheet_errs=grade_sheet_errs,
+                            single_row_alerts=single_row_alerts,
+                            spelling_errs=spelling_errs,
+                        )
 
-                        # ── GATE 1B: Hard-Block on Malformed 'Done-DD/MM/YYYY' Cells in Grade Tabs ──
-                        if grade_sheet_errs:
+                        if structured_errors:
                             st.session_state.pop("generated_report", None)
-                            grade_err_bullets = "\n".join(f"  - {item}" for item in grade_sheet_errs)
-                            st.error(
-                                f"🛑 **Report Blocked — {len(grade_sheet_errs)} Invalid Completion Cell(s) Found in Grade Tabs:**\n\n"
-                                f"Malformed `Done` entries lower the school's Completion Rate (%). Please fix these exact cells in your Excel file and re-upload:\n"
-                                f"{grade_err_bullets}"
+                            safe_sch = "".join(c if c.isalnum() else "_" for c in school_name.strip()) or "School"
+                            err_xlsx_bytes = build_validation_errors_excel(
+                                structured_errors,
+                                master_catalog=analyzer.master_catalog,
                             )
-                            st.stop()
-
-                        # ── GATE 1C: Hard-Block Incomplete Date-Only Rows or Unexpanded '0' Summary Rows ──
-                        if single_row_alerts:
-                            st.session_state.pop("generated_report", None)
-                            alert_bullets = "\n".join(f"  - {item}" for item in single_row_alerts)
-                            st.error(
-                                f"🛑 **Report Blocked — {len(single_row_alerts)} Incomplete / Summary Row(s) Found in `{analyzer.feedback_sheet}`:**\n\n"
-                                f"Rows with **only a Date** (blank remaining cells) or **Date + `0` without `Class` details** prevent an accurate "
-                                f"**Monthly No-Shows** count. Please update these rows (enter **`1`** if conducted, or list all individual scheduled "
-                                f"sessions for that day with **`Class Conducted = 0`**—even if only 1 session was scheduled that day) and re-upload:\n"
-                                f"{alert_bullets}"
-                            )
-                            st.stop()
-
-                        # ── GATE 1D: Hard-Block on Module / Sub Module / Activity Spelling Mistakes ──
-                        if spelling_errs:
-                            st.session_state.pop("generated_report", None)
-                            spell_bullets = "\n".join(f"  - {item}" for item in spelling_errs[:25])
-                            extra_note = (
-                                f"\n  - *...and {len(spelling_errs) - 25} more spelling mismatch(es).*"
-                                if len(spelling_errs) > 25
-                                else ""
-                            )
-                            st.error(
-                                f"🛑 **Report Blocked — {len(spelling_errs)} Spelling Mismatch(es) Against Master Curriculum:**\n\n"
-                                f"Please correct the `Module`, `Sub Module`, or `Activity` spelling(s) listed below to match the official CognoSpace curriculum:\n"
-                                f"{spell_bullets}{extra_note}"
-                            )
+                            st.session_state["validation_report"] = {
+                                "school_name": school_name.strip(),
+                                "total_errors": len(structured_errors),
+                                "counts": {
+                                    "Invalid Session Dates": len(invalid_details) if invalid_dates > 0 else 0,
+                                    "Invalid Grade Completion Cells": len(grade_sheet_errs),
+                                    "Incomplete / Summary Rows": len(single_row_alerts),
+                                    "Curriculum Spelling Mismatches": len(spelling_errs),
+                                },
+                                "rows": structured_errors,
+                                "excel_bytes": err_xlsx_bytes,
+                                "file_name": f"{safe_sch}_Validation_Errors_To_Fix.xlsx",
+                            }
                             st.stop()
 
                         # ── GATE 1E: Hard-Block on Empty Reporting Month ──
@@ -1059,6 +1218,32 @@ with tab_generate:
                 except Exception as exc:
                     st.session_state.pop("generated_report", None)
                     st.error(f"❌ **Unexpected Error:** {exc}")
+
+    # ── Persistent Downloadable Validation Error Report (When Workbook Needs Fixes) ──
+    if "validation_report" in st.session_state:
+        vrep = st.session_state["validation_report"]
+        st.error(
+            f"🛑 **Report Blocked — {vrep['total_errors']} Total Error(s) Found in `{vrep['school_name']}` Workbook:**\n\n"
+            "Download the complete error checklist below, fix all listed rows/cells in your Excel sheet at once, and re-upload."
+        )
+
+        cnt_items = [(k, v) for k, v in vrep["counts"].items() if v > 0]
+        if cnt_items:
+            ecols = st.columns(len(cnt_items))
+            for idx_c, (c_lbl, c_val) in enumerate(cnt_items):
+                ecols[idx_c].metric(c_lbl, c_val)
+
+        st.download_button(
+            label=f"📥 Download Complete Error Report ({vrep['total_errors']} Errors + Valid Curriculum List .xlsx)",
+            data=vrep["excel_bytes"],
+            file_name=vrep["file_name"],
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            type="primary",
+            use_container_width=True,
+        )
+
+        with st.expander(f"📋 View All {vrep['total_errors']} Error(s) on Screen", expanded=True):
+            st.dataframe(pd.DataFrame(vrep["rows"]), use_container_width=True, hide_index=True)
 
     # ── Persistent Full-Report Preview & Download Section ──
     if "generated_report" in st.session_state:
@@ -1514,7 +1699,7 @@ with tab_guide:
 - **Tab Names:** Standard naming uses **`Feedback`** for your session log tab and Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) for grade curriculum tabs — and if someone writes `Grade 3`, `Class IV`, `3`, or `Session Log`, the portal recognizes and maps it automatically.
 - **Holidays, Events & Exams (Log All Scheduled Sessions as `0`):** Never leave a date row empty or summarize a holiday/event/exam in a single row without `Class` details. Enter each individual class/period scheduled for that day and mark **`Class Conducted = 0`** so your **Monthly No-Shows** count is 100% accurate.
 - **Date Format & Grade `Done` Cells:** Standard format is **`DD/MM/YYYY`** in `Feedback` and **`Done-DD/MM/YYYY`** in grade tabs — common typos like missing slashes (`05/102026`, `Done-19/082026`) are repaired automatically, while invalid dates are flagged with exact row/column locations.
-- **Official Curriculum Spellings:** `Module`, `Sub Module`, and `Activity` names must match the official CognoSpace curriculum master list (`curriculum_master.xlsx`). Any spelling typo will block report generation and suggest the closest valid name.
+- **Official Curriculum Spellings:** `Module`, `Sub Module`, and `Activity` names must match the official CognoSpace curriculum master list (`curriculum_master.xlsx`). If any spelling mismatches or date/row errors exist, you can download a complete **Excel Error Checklist** (including a reference sheet of valid names) to fix everything at once.
 
         ### 2. Fill All Required Details & Upload on the First Tab
 - Enter your **School Name**, **Academic Year**, **City / Location**, and **Report Date Range** (both dates within the same month).
