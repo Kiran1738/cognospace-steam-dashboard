@@ -181,6 +181,11 @@ st.markdown(
 
 def render_html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
     """Renders HTML to A3 Landscape PDF using Chromium (Linux Cloud) or Edge/Chrome (Windows)."""
+    # Strip external Google Fonts stylesheet during headless PDF print to avoid network stalls
+    html_txt = html_path.read_text(encoding="utf-8")
+    html_txt = re.sub(r"<link[^>]+fonts\.googleapis\.com[^>]*>", "", html_txt)
+    html_path.write_text(html_txt, encoding="utf-8")
+
     browsers = [
         "chromium",
         "chromium-browser",
@@ -189,29 +194,31 @@ def render_html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     ]
     for browser in browsers:
-        try:
-            subprocess.run(
-                [
-                    browser,
-                    "--headless",
-                    "--disable-gpu",
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                    "--window-size=1587,1122",
-                    "--force-device-scale-factor=1",
-                    f"--print-to-pdf={pdf_path.resolve()}",
-                    "--no-pdf-header-footer",
-                    html_path.resolve().as_uri(),
-                ],
-                check=True,
-                timeout=90,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            if pdf_path.exists() and pdf_path.stat().st_size > 5000:
-                return True
-        except Exception:
-            continue
+        for headless_flag in ("--headless=new", "--headless"):
+            try:
+                subprocess.run(
+                    [
+                        browser,
+                        headless_flag,
+                        "--disable-gpu",
+                        "--no-sandbox",
+                        "--no-zygote",
+                        "--disable-dev-shm-usage",
+                        "--window-size=1587,1122",
+                        "--force-device-scale-factor=1",
+                        f"--print-to-pdf={pdf_path.resolve()}",
+                        "--no-pdf-header-footer",
+                        html_path.resolve().as_uri(),
+                    ],
+                    check=True,
+                    timeout=45,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                if pdf_path.exists() and pdf_path.stat().st_size > 5000:
+                    return True
+            except Exception:
+                continue
     return False
 
 
@@ -525,7 +532,7 @@ def build_sample_excel_bytes() -> bytes:
                 "Number of Students": 32,
                 "Module": "Conceptual",
                 "Sub Module": "Science",
-                "Activity Performed": "Water Cycle Model",
+                "Activity Performed": "Water Cycle",
                 "Positive Feedback and Comments": "Students actively built the model.",
                 "Negative Feedback and Comments": "",
             },
@@ -567,7 +574,7 @@ def build_sample_excel_bytes() -> bytes:
         for g in ["III", "IV"]:
             grade_df = pd.DataFrame([
                 ["Module", "Sub Module", "Lesson Plan", "A", "B"],
-                ["Conceptual", "Science", "Water Cycle Model", "Done-15/10/2026", ""],
+                ["Conceptual", "Science", "Water Cycle", "Done-15/10/2026", ""],
                 ["Robotics & Engineering", "Mechatronics", "Music LEDs", "", ""],
             ])
             grade_df.to_excel(writer, sheet_name=g, index=False, header=False)
@@ -1017,7 +1024,7 @@ with tab_generate:
             st.session_state.pop("generated_report", None)
             st.error("⚠️ No active grades (`I`–`X` or `1`–`10`) were found in your uploaded Excel workbook.")
         else:
-            with st.spinner("Validating Excel data, syncing to Google Sheets, and rendering your report preview..."):
+            with st.status("Generating your STEAM report...", expanded=True) as status_box:
                 try:
                     with tempfile.TemporaryDirectory() as tmp_dir:
                         tmp_path = Path(tmp_dir)
@@ -1038,6 +1045,7 @@ with tab_generate:
                             "academic_year_start_month": academic_year_start_month,
                         }
 
+                        status_box.write("1/3 Validating Excel rows & curriculum spellings...")
                         analyzer = SteamDataAnalyzer(excel_tmp, config)
                         analyzer.load()
                         metrics = analyzer.compute_metrics()
@@ -1059,6 +1067,11 @@ with tab_generate:
                         )
 
                         if structured_errors:
+                            status_box.update(
+                                label=f"Blocked: {len(structured_errors)} workbook error(s) found.",
+                                state="error",
+                                expanded=False,
+                            )
                             st.session_state.pop("generated_report", None)
                             safe_sch = "".join(c if c.isalnum() else "_" for c in school_name.strip()) or "School"
                             err_xlsx_bytes = build_validation_errors_excel(
@@ -1082,6 +1095,7 @@ with tab_generate:
 
                         # ── GATE 1E: Hard-Block on Empty Reporting Month ──
                         if monthly_kpis.get("total_sessions", 0) == 0 and monthly_kpis.get("total_no_shows", 0) == 0:
+                            status_box.update(label="Blocked: No sessions in selected month.", state="error", expanded=False)
                             st.session_state.pop("generated_report", None)
                             st.error(
                                 f"🛑 **Report Blocked — No Sessions Found for {date_to.strftime('%B %Y')}:**\n\n"
@@ -1090,16 +1104,24 @@ with tab_generate:
                             )
                             st.stop()
 
-                        # Sync deduplicated data to Master Google Sheet only after passing Gate 1
+                        # Sync only current reporting month's sessions + curriculum status to Master Google Sheet
+                        status_box.write("2/3 Syncing current month to Master Google Sheet...")
                         session_payload, curriculum_payload = analyzer.build_sync_payload()
+                        rep_start_str = date_from.strftime("%Y-%m-%d")
+                        rep_end_str = date_to.strftime("%Y-%m-%d")
+                        monthly_session_payload = [
+                            s for s in session_payload
+                            if rep_start_str <= s.get("Date", "") <= rep_end_str
+                        ]
                         sync_ok, sync_msg = sync_school_workbook(
                             school_name=school_name.strip(),
                             school_location=school_location.strip(),
                             academic_year=academic_year,
-                            session_records=session_payload,
+                            session_records=monthly_session_payload,
                             curriculum_records=curriculum_payload,
                         )
 
+                        status_box.write("3/3 Rendering A3 Executive PDF preview...")
                         report_month = date_to.strftime("%B")
                         charts = build_all_charts(metrics, report_month)
 
@@ -1174,6 +1196,7 @@ with tab_generate:
                         p1_html_path.write_text(p1_html, encoding="utf-8")
 
                         if not render_html_to_pdf(p1_html_path, p1_pdf_path):
+                            status_box.update(label="PDF rendering failed.", state="error", expanded=False)
                             st.session_state.pop("generated_report", None)
                             st.error("❌ PDF generation failed on the server. Please verify `packages.txt` includes `chromium`.")
                         else:
@@ -1209,13 +1232,17 @@ with tab_generate:
                                 "sync_ok": sync_ok,
                                 "sync_msg": sync_msg,
                             }
+                            status_box.update(label="Report preview ready!", state="complete", expanded=False)
                 except KeyError as ke:
+                    status_box.update(label="Missing column in Excel.", state="error", expanded=False)
                     st.session_state.pop("generated_report", None)
                     st.error(f"❌ **Missing Column in Excel:** {ke}. Please check the Educator Guide tab for required column names.")
                 except ValueError as ve:
+                    status_box.update(label="Configuration error.", state="error", expanded=False)
                     st.session_state.pop("generated_report", None)
                     st.error(f"❌ **Configuration Error:** {ve}")
                 except Exception as exc:
+                    status_box.update(label="Unexpected error.", state="error", expanded=False)
                     st.session_state.pop("generated_report", None)
                     st.error(f"❌ **Unexpected Error:** {exc}")
 
