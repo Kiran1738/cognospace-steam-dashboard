@@ -67,30 +67,33 @@ def is_sync_configured() -> bool:
 
 @st.cache_resource(ttl=1800)
 def _get_spreadsheet() -> gspread.Spreadsheet:
-    """Opens and caches the master Google Spreadsheet connection."""
+    """Opens and caches the master Google Spreadsheet connection with a strict 15s timeout."""
     creds_dict = dict(st.secrets["gcp_service_account"])
     sheet_id = str(st.secrets["google_sheets"]["master_sheet_id"]).strip()
     client = gspread.service_account_from_dict(creds_dict)
+    client.set_timeout(15)
     return client.open_by_key(sheet_id)
 
 
-def _get_or_create_worksheet(
+def _get_or_create_worksheet_with_rows(
     sh: gspread.Spreadsheet, title: str, headers: list[str]
-) -> gspread.Worksheet:
-    """Fetches a worksheet by title or creates it with canonical headers."""
+) -> tuple[gspread.Worksheet, list[list[str]]]:
+    """Fetches a worksheet and all its rows in a single API call, creating/initializing if needed."""
     try:
         ws = sh.worksheet(title)
     except gspread.WorksheetNotFound:
         ws = sh.add_worksheet(title=title, rows=2000, cols=len(headers))
         ws.append_row(headers, value_input_option="USER_ENTERED")
-        return ws
+        return ws, [headers]
 
-    existing_first_row = ws.row_values(1)
-    if not existing_first_row:
+    all_rows = ws.get_all_values()
+    if not all_rows:
         ws.append_row(headers, value_input_option="USER_ENTERED")
-    elif existing_first_row != headers:
+        return ws, [headers]
+    if all_rows[0] != headers:
         ws.update(f"A1:{gspread.utils.rowcol_to_a1(1, len(headers))}", [headers])
-    return ws
+        all_rows[0] = headers
+    return ws, all_rows
 
 
 def _make_id(*parts: Any) -> str:
@@ -117,8 +120,9 @@ def sync_school_workbook(
         now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
         # ── 1. Upsert Sessions_Log ──
-        ws_sess = _get_or_create_worksheet(sh, SESSIONS_TAB, SESSIONS_HEADERS)
-        existing_sess_rows = ws_sess.get_all_values()
+        ws_sess, existing_sess_rows = _get_or_create_worksheet_with_rows(
+            sh, SESSIONS_TAB, SESSIONS_HEADERS
+        )
         id_to_row_num: dict[str, int] = {}
         for row_idx, r in enumerate(existing_sess_rows[1:], start=2):
             if r and r[0]:
@@ -177,8 +181,9 @@ def sync_school_workbook(
             ws_sess.append_rows(new_rows, value_input_option="USER_ENTERED")
 
         # ── 2. Upsert Curriculum_Plan ──
-        ws_curr = _get_or_create_worksheet(sh, CURRICULUM_TAB, CURRICULUM_HEADERS)
-        existing_curr_rows = ws_curr.get_all_values()
+        ws_curr, existing_curr_rows = _get_or_create_worksheet_with_rows(
+            sh, CURRICULUM_TAB, CURRICULUM_HEADERS
+        )
         curr_id_to_row: dict[str, int] = {}
         for row_idx, r in enumerate(existing_curr_rows[1:], start=2):
             if r and r[0]:
@@ -246,9 +251,10 @@ def load_master_sessions() -> pd.DataFrame:
         return pd.DataFrame(columns=SESSIONS_HEADERS)
     try:
         sh = _get_spreadsheet()
-        ws = _get_or_create_worksheet(sh, SESSIONS_TAB, SESSIONS_HEADERS)
-        records = ws.get_all_records()
-        return pd.DataFrame(records) if records else pd.DataFrame(columns=SESSIONS_HEADERS)
+        _, all_rows = _get_or_create_worksheet_with_rows(sh, SESSIONS_TAB, SESSIONS_HEADERS)
+        if len(all_rows) <= 1:
+            return pd.DataFrame(columns=SESSIONS_HEADERS)
+        return pd.DataFrame(all_rows[1:], columns=all_rows[0])
     except Exception:
         return pd.DataFrame(columns=SESSIONS_HEADERS)
 
@@ -260,8 +266,9 @@ def load_master_curriculum() -> pd.DataFrame:
         return pd.DataFrame(columns=CURRICULUM_HEADERS)
     try:
         sh = _get_spreadsheet()
-        ws = _get_or_create_worksheet(sh, CURRICULUM_TAB, CURRICULUM_HEADERS)
-        records = ws.get_all_records()
-        return pd.DataFrame(records) if records else pd.DataFrame(columns=CURRICULUM_HEADERS)
+        _, all_rows = _get_or_create_worksheet_with_rows(sh, CURRICULUM_TAB, CURRICULUM_HEADERS)
+        if len(all_rows) <= 1:
+            return pd.DataFrame(columns=CURRICULUM_HEADERS)
+        return pd.DataFrame(all_rows[1:], columns=all_rows[0])
     except Exception:
         return pd.DataFrame(columns=CURRICULUM_HEADERS)
