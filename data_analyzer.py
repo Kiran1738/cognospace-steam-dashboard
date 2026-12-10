@@ -1,6 +1,7 @@
 """
 Analyse school_feedback.xlsx and build metrics for the STEAM report.
 Validates Module and Sub Module spellings dynamically against curriculum_master.xlsx.
+Supports Pre-Primary grades (mapped to PRE-K) alongside Grades I-X.
 """
 
 from __future__ import annotations
@@ -15,8 +16,30 @@ from typing import Any
 
 import pandas as pd
 
-ROMAN_GRADES = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
-ROMAN_TO_NUM = {g: i + 1 for i, g in enumerate(ROMAN_GRADES)}
+ROMAN_GRADES = ["PRE-K", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
+ROMAN_TO_NUM: dict[str, int | str] = {
+    "PRE-K": "Pre-K",
+    "I": 1,
+    "II": 2,
+    "III": 3,
+    "IV": 4,
+    "V": 5,
+    "VI": 6,
+    "VII": 7,
+    "VIII": 8,
+    "IX": 9,
+    "X": 10,
+}
+
+PRE_PRIMARY_PATTERN = re.compile(
+    r"^(?:PRE\s*[-_.]?\s*(?:K|KG|PRIMARY|SCHOOL)|"
+    r"MONT(?:ESSORI)?\s*[-_.]?\s*[123I]{1,3}|M\s*[-_.]?\s*[123]|"
+    r"NURSERY|NUR|PLAY\s*GROUP|PG|"
+    r"(?:L|U|JR\.?|SR\.?|LOWER|UPPER|JUNIOR|SENIOR)\s*[-_.]?\s*KG|"
+    r"KG\s*[-_.]?\s*[123I]{1,2}|K\s*[-_.]?\s*[123]|"
+    r"PP\s*[-_.]?\s*[123I]{1,2}|PREP(?:ARATORY)?)$",
+    re.IGNORECASE,
+)
 
 _MASTER_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 
@@ -45,7 +68,7 @@ MODULE_COLOR_MAP = {
 FALLBACK_MODULE_COLORS = ["#00ACC1", "#E91E63", "#2E7D32", "#FF5722", "#3F51B5"]
 
 BAR_COLORS = [
-    "#7AC943", "#7AC943", "#7AC943",
+    "#00ACC1", "#7AC943", "#7AC943", "#7AC943",
     "#C9A400", "#F5A000", "#F5A000", "#F5A000", "#F5A000",
     "#4E73A8", "#4E73A8",
 ]
@@ -466,8 +489,8 @@ def _classify_reason_label(combined_text: str, is_blank_row: bool) -> str:
 
 def normalize_grade_label(value: Any) -> str:
     """
-    Convert any grade representation ('3', 'Grade 3', 'Class IV', 'Std 5', '3rd', 'IIII')
-    into canonical Roman numerals ('I'..'X'). Returns '' if not a valid grade 1-10.
+    Convert any grade representation ('3', 'Grade 3', 'Class IV', 'Std 5', 'Mont3', 'UKG', 'PP1')
+    into canonical labels ('PRE-K', 'I'..'X'). Returns '' if unrecognized.
     """
     if value is None or pd.isna(value):
         return ""
@@ -483,12 +506,12 @@ def normalize_grade_label(value: Any) -> str:
     stripped_no_sec = re.sub(r"\s*[-_]\s*[A-Z]$", "", stripped).strip()
 
     for candidate in (stripped, stripped_no_sec):
+        if PRE_PRIMARY_PATTERN.match(candidate):
+            return "PRE-K"
         if candidate in ROMAN_GRADES:
             return candidate
-        if candidate in ROMAN_TO_NUM:
-            return candidate
         if candidate.isdigit() and 1 <= int(candidate) <= 10:
-            return ROMAN_GRADES[int(candidate) - 1]
+            return ROMAN_GRADES[int(candidate)]
         if candidate in ORDINAL_TO_ROMAN:
             return ORDINAL_TO_ROMAN[candidate]
 
@@ -525,17 +548,17 @@ def find_feedback_sheet_name(xl: pd.ExcelFile, preferred: str = "Feedback") -> s
 
 def _grade_sort_key(grade: str) -> int:
     g = str(grade).strip().upper()
-    return ROMAN_TO_NUM.get(g, 999)
+    return ROMAN_GRADES.index(g) if g in ROMAN_GRADES else 999
 
 
 def _grade_to_number(grade: str) -> str:
-    """Convert Roman grade label to Arabic numeral for display."""
+    """Convert canonical grade label ('PRE-K', 'I'..'X') to display label ('Pre-K', '1'..'10')."""
     g = str(grade).strip().upper()
     return str(ROMAN_TO_NUM.get(g, g))
 
 
 def _format_grade_range(grades: list[dict[str, Any]]) -> str:
-    """Format grade span as Arabic numerals, e.g. '2-9'."""
+    """Format grade span for KPI cards, e.g. '2-9' or 'Pre-K-10'."""
     if not grades:
         return "—"
     if len(grades) == 1:
@@ -729,12 +752,11 @@ class SteamDataAnalyzer:
         grade: str = "",
     ) -> str:
         """
-        Validates Module and Sub Module spellings against curriculum_master.xlsx.
-        Skips spelling alerts for Activity / Lesson Plan names (while still normalizing
-        casing/punctuation if an activity matches the master list).
+        Validates Module and Sub Module spellings against curriculum_master.xlsx for Grades I-X.
+        Skips curriculum_master spelling blocks for PRE-K and Activity / Lesson Plan names.
         """
         cleaned = _clean_whitespace(raw_val)
-        if not cleaned or not self.master_catalog.get("loaded"):
+        if not cleaned or not self.master_catalog.get("loaded") or grade == "PRE-K":
             return cleaned
 
         t_key = _typography_key(cleaned)
@@ -1463,7 +1485,7 @@ class SteamDataAnalyzer:
     def all_display_grades(self) -> list[str]:
         """Return only the active grades present in the Feedback sheet or grade tabs."""
         active = self.grades_in_data()
-        return active if active else ROMAN_GRADES[:1]
+        return active if active else ROMAN_GRADES[1:2]
 
     def _get_module_color(self, module_name: str, fallback_idx: int = 0) -> str:
         """Resolve module color with collision-free fallback."""
