@@ -1,6 +1,6 @@
 """
 Analyse school_feedback.xlsx and build metrics for the STEAM report.
-Validates Module, Sub Module, and Activity spellings dynamically against curriculum_master.xlsx.
+Validates Module and Sub Module spellings dynamically against curriculum_master.xlsx.
 """
 
 from __future__ import annotations
@@ -282,7 +282,7 @@ def _suggest_closest_match(value: str, key_to_canon: dict[str, str]) -> str:
             if alpha_only == initials and canon not in ranked:
                 ranked.append(canon)
 
-    # 2. Whole-word / substring match (e.g., "Fractions" -> "How Many Parts?-Fractions")
+    # 2. Whole-word / substring match
     if len(ranked) < 2 and len(t_val) >= 3:
         for k, canon in key_to_canon.items():
             if re.search(rf"\b{re.escape(t_val)}\b", k) and canon not in ranked:
@@ -290,7 +290,7 @@ def _suggest_closest_match(value: str, key_to_canon: dict[str, str]) -> str:
                 if len(ranked) >= 2:
                     break
 
-    # 3. Fuzzy character similarity (cutoff lowered to 0.45 for better recall)
+    # 3. Fuzzy character similarity
     if len(ranked) < 2:
         matches = difflib.get_close_matches(t_val, list(key_to_canon.keys()), n=2, cutoff=0.45)
         for m in matches:
@@ -729,17 +729,15 @@ class SteamDataAnalyzer:
         grade: str = "",
     ) -> str:
         """
-        Validates Module, Sub Module, or Activity against curriculum_master.xlsx.
-        Ignores casing, extra whitespace, and typographic punctuation (curly quotes, hyphen spacing);
-        raises a Gate 1 spelling alert if actual letter spelling differs.
+        Validates Module and Sub Module spellings against curriculum_master.xlsx.
+        Skips spelling alerts for Activity / Lesson Plan names (while still normalizing
+        casing/punctuation if an activity matches the master list).
         """
         cleaned = _clean_whitespace(raw_val)
         if not cleaned or not self.master_catalog.get("loaded"):
             return cleaned
 
         t_key = _typography_key(cleaned)
-        if field_type == "Activity" and t_key in ASSESSMENT_EXEMPTIONS:
-            return cleaned
 
         if field_type == "Module":
             lookup = self.master_catalog["modules"]
@@ -764,16 +762,6 @@ class SteamDataAnalyzer:
         if field_type == "Activity":
             all_acts = self.master_catalog["activities"]
             return all_acts.get(t_key, cleaned)
-            if t_key in all_acts:
-                return all_acts[t_key]
-            grade_pool = self.master_catalog.get("grade_activities", {}).get(grade, {})
-            suggestion = self._cached_suggestion("Activity", grade, cleaned, grade_pool) or self._cached_suggestion(
-                "Activity", "ALL", cleaned, all_acts
-            )
-            self.spelling_errors.append(
-                f"{location_label} (`Activity`): found **`{cleaned}`**{suggestion}"
-            )
-            return cleaned
 
         return cleaned
 
@@ -1089,7 +1077,7 @@ class SteamDataAnalyzer:
         df["_pos_clean"] = pd.Series(pos_clean_list, index=df.index)
         df["_neg_clean"] = pd.Series(neg_clean_list, index=df.index)
 
-        # ── Validate Module, Sub Module, and Activity spellings against curriculum_master.xlsx ──
+        # ── Validate Module & Sub Module spellings against curriculum_master.xlsx ──
         if self.master_catalog.get("loaded"):
             for idx, r in df.iterrows():
                 if r["_resolved_conducted"] != 1:
