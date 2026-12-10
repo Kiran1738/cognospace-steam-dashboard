@@ -181,7 +181,6 @@ st.markdown(
 
 def render_html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
     """Renders HTML to A3 Landscape PDF using Chromium (Linux Cloud) or Edge/Chrome (Windows)."""
-    # Strip external Google Fonts stylesheet during headless PDF print to avoid network stalls
     html_txt = html_path.read_text(encoding="utf-8")
     html_txt = re.sub(r"<link[^>]+fonts\.googleapis\.com[^>]*>", "", html_txt)
     html_path.write_text(html_txt, encoding="utf-8")
@@ -319,8 +318,8 @@ def render_scaled_html_preview(raw_html: str, preview_height: int = 820) -> None
 def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str], list[str]]:
     """
     Intelligently resolves Feedback & grade tabs even when teachers use variations
-    (e.g., 'feedback ', 'Session Log', '3', 'Grade 3', 'Class IV', 'Std 5').
-    Returns (detected_roman_grades, blocking_errors, auto_fix_notes).
+    (e.g., 'feedback ', 'Session Log', '3', 'Grade 3', 'Class IV', 'Mont3', 'UKG').
+    Returns (detected_canonical_grades, blocking_errors, auto_fix_notes).
     """
     detected: set[str] = set()
     errors: list[str] = []
@@ -380,12 +379,12 @@ def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str], li
                 errors.append(
                     f"Unrecognized grade value(s) in **`{resolved_fb}`** (`{class_col}` column): "
                     + ", ".join(sorted(unrecognized_vals))
-                    + ". Valid grades are 1–10 (`I`–`X`)."
+                    + ". Valid grades are **`I`–`X`** (or pre-primary labels like `Nursery`, `LKG`, `UKG`, `Mont1`–`Mont3`, `PP1`–`PP2`)."
                 )
 
     if not detected and not errors:
         errors.append(
-            "No valid grade sheets or grade entries (`I`–`X` or `1`–`10`) with lesson data were found in your workbook."
+            "No valid grade sheets or grade entries (`I`–`X` or pre-primary) with lesson data were found in your workbook."
         )
 
     return sorted(detected, key=lambda g: ROMAN_GRADES.index(g)), errors, auto_fixes
@@ -685,7 +684,7 @@ def _parse_structured_errors(
                 "Error Category": "Curriculum Spelling Mismatch",
                 "Tab / Sheet": "—",
                 "Row": "—",
-                "Column / Field": "Module / Sub Module / Activity",
+                "Column / Field": "Module / Sub Module",
                 "Current Value": clean,
                 "How to Fix": "Match exact name in Valid_Curriculum_Reference tab.",
             })
@@ -725,36 +724,24 @@ def build_validation_errors_excel(
 
         # Tab 2: Official Curriculum Reference so teachers can copy-paste valid spellings easily
         if master_catalog and master_catalog.get("loaded"):
-            ref_rows: list[dict[str, str]] = []
-            for grd, acts_map in sorted(master_catalog.get("grade_activities", {}).items()):
-                for act_name in sorted(acts_map.values()):
-                    ref_rows.append({"Grade": grd, "Valid Activity Name": act_name})
-            if not ref_rows:
-                for act_name in sorted(master_catalog.get("activities", {}).values()):
-                    ref_rows.append({"Grade": "All", "Valid Activity Name": act_name})
-
             mods = sorted(master_catalog.get("modules", {}).values())
             subs = sorted(master_catalog.get("sub_modules", {}).values())
-            max_len = max(len(ref_rows), len(mods), len(subs), 1)
+            max_len = max(len(mods), len(subs), 1)
             combined_ref = []
             for i in range(max_len):
                 combined_ref.append({
                     "Valid Module": mods[i] if i < len(mods) else "",
                     "Valid Sub Module": subs[i] if i < len(subs) else "",
-                    "Grade": ref_rows[i]["Grade"] if i < len(ref_rows) else "",
-                    "Valid Activity Name": ref_rows[i]["Valid Activity Name"] if i < len(ref_rows) else "",
                 })
             df_ref = pd.DataFrame(combined_ref)
             df_ref.to_excel(writer, sheet_name="Valid_Curriculum_Reference", index=False)
             ws_ref = writer.sheets["Valid_Curriculum_Reference"]
-            for col_idx in range(1, 5):
+            for col_idx in range(1, 3):
                 c = ws_ref.cell(row=1, column=col_idx)
                 c.fill = header_fill
                 c.font = header_font
-            ws_ref.column_dimensions["A"].width = 26
-            ws_ref.column_dimensions["B"].width = 28
-            ws_ref.column_dimensions["C"].width = 10
-            ws_ref.column_dimensions["D"].width = 42
+            ws_ref.column_dimensions["A"].width = 28
+            ws_ref.column_dimensions["B"].width = 32
 
     return buf.getvalue()
 
@@ -1022,7 +1009,7 @@ with tab_generate:
             )
         elif not detected_grades:
             st.session_state.pop("generated_report", None)
-            st.error("⚠️ No active grades (`I`–`X` or `1`–`10`) were found in your uploaded Excel workbook.")
+            st.error("⚠️ No active grades (`I`–`X` or pre-primary) were found in your uploaded Excel workbook.")
         else:
             with st.status("Generating your STEAM report...", expanded=True) as status_box:
                 try:
@@ -1132,7 +1119,7 @@ with tab_generate:
                             for g, files in grade_photo_uploads.items():
                                 if files:
                                     has_any_photos = True
-                                    g_num = ROMAN_GRADES.index(g) + 1
+                                    g_num = ROMAN_GRADES.index(g)  # 0 for PRE-K, 1..10 for I..X
                                     g_folder = act_tmp_dir / f"grade{g_num}"
                                     g_folder.mkdir(exist_ok=True)
                                     for f_idx, f_obj in enumerate(files):
@@ -1720,10 +1707,10 @@ with tab_guide:
         """
         ### 1. Check Your Excel File (`school_feedback.xlsx`)
         Before uploading, keep these four simple guidelines in mind:
-- **Tab Names:** Standard naming uses **`Feedback`** for your session log tab and Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) for grade curriculum tabs — and if someone writes `Grade 3`, `Class IV`, `3`, or `Session Log`, the portal recognizes and maps it automatically.
+- **Tab Names:** Standard naming uses **`Feedback`** for your session log tab and Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) for grade curriculum tabs — pre-primary classes (`Nursery`, `LKG`, `UKG`, `Mont1`–`Mont3`, `PP1`–`PP2`) are automatically grouped under **`PRE-K`**.
 - **Holidays, Events & Exams (Log All Scheduled Sessions as `0`):** Never leave a date row empty or summarize a holiday/event/exam in a single row without `Class` details. Enter each individual class/period scheduled for that day and mark **`Class Conducted = 0`** so your **Monthly No-Shows** count is 100% accurate.
 - **Date Format & Grade `Done` Cells:** Standard format is **`DD/MM/YYYY`** in `Feedback` and **`Done-DD/MM/YYYY`** in grade tabs — common typos like missing slashes (`05/102026`, `Done-19/082026`) are repaired automatically, while invalid dates are flagged with exact row/column locations.
-- **Official Curriculum Spellings:** `Module`, `Sub Module`, and `Activity` names must match the official CognoSpace curriculum master list (`curriculum_master.xlsx`). If any spelling mismatches or date/row errors exist, you can download a complete **Excel Error Checklist** (including a reference sheet of valid names) to fix everything at once.
+- **Official Curriculum Spellings:** `Module` and `Sub Module` names must match the official CognoSpace curriculum master list (`curriculum_master.xlsx`). If any spelling mismatches or date/row errors exist, you can download a complete **Excel Error Checklist** (including a reference sheet of valid names) to fix everything at once.
 
         ### 2. Fill All Required Details & Upload on the First Tab
 - Enter your **School Name**, **Academic Year**, **City / Location**, and **Report Date Range** (both dates within the same month).
