@@ -763,6 +763,7 @@ class SteamDataAnalyzer:
 
         if field_type == "Activity":
             all_acts = self.master_catalog["activities"]
+            return all_acts.get(t_key, cleaned)
             if t_key in all_acts:
                 return all_acts[t_key]
             grade_pool = self.master_catalog.get("grade_activities", {}).get(grade, {})
