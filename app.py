@@ -1,9 +1,13 @@
 import base64
 import datetime
 import io
+import json
 import re
+import shutil
 import subprocess
 import tempfile
+import time
+import uuid
 from collections import Counter
 from pathlib import Path
 
@@ -35,6 +39,7 @@ from generate_report import calculate_optimal_grid
 from image_utils import build_activity_gallery, path_to_data_uri
 
 ROOT = Path(__file__).resolve().parent
+DRAFT_ROOT = ROOT / ".draft_uploads"
 
 st.set_page_config(
     page_title="CognoSpace | STEAM Delivery Dashboard Generator",
@@ -177,6 +182,91 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+
+# ── Reload-Safe Draft Persistence Helpers ──
+def _cleanup_old_drafts(max_age_hours: int = 24) -> None:
+    """Removes expired temporary upload folders older than max_age_hours."""
+    if not DRAFT_ROOT.exists():
+        return
+    cutoff = time.time() - (max_age_hours * 3600)
+    for child in DRAFT_ROOT.iterdir():
+        try:
+            if child.is_dir() and child.stat().st_mtime < cutoff:
+                shutil.rmtree(child, ignore_errors=True)
+        except Exception:
+            pass
+
+
+def _get_draft_dir(draft_id: str) -> Path:
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", draft_id) or uuid.uuid4().hex[:12]
+    d_dir = DRAFT_ROOT / safe_id
+    d_dir.mkdir(parents=True, exist_ok=True)
+    return d_dir
+
+
+def _save_draft_excel(draft_dir: Path, name: str, data: bytes) -> None:
+    (draft_dir / "feedback.xlsx").write_bytes(data)
+    (draft_dir / "feedback_meta.json").write_text(json.dumps({"name": name}), encoding="utf-8")
+
+
+def _load_draft_excel(draft_dir: Path) -> tuple[bytes | None, str]:
+    f_path = draft_dir / "feedback.xlsx"
+    m_path = draft_dir / "feedback_meta.json"
+    if f_path.exists():
+        name = "school_feedback.xlsx"
+        if m_path.exists():
+            try:
+                name = json.loads(m_path.read_text(encoding="utf-8")).get("name", name)
+            except Exception:
+                pass
+        return f_path.read_bytes(), name
+    return None, ""
+
+
+def _save_draft_logo(draft_dir: Path, name: str, mime: str, data: bytes) -> None:
+    (draft_dir / "school_logo.bin").write_bytes(data)
+    (draft_dir / "school_logo_meta.json").write_text(
+        json.dumps({"name": name, "mime": mime}), encoding="utf-8"
+    )
+
+
+def _load_draft_logo(draft_dir: Path) -> tuple[bytes | None, str, str]:
+    f_path = draft_dir / "school_logo.bin"
+    m_path = draft_dir / "school_logo_meta.json"
+    if f_path.exists():
+        name, mime = "school_logo.png", "image/png"
+        if m_path.exists():
+            try:
+                meta = json.loads(m_path.read_text(encoding="utf-8"))
+                name = meta.get("name", name)
+                mime = meta.get("mime", mime)
+            except Exception:
+                pass
+        return f_path.read_bytes(), name, mime
+    return None, "", "image/png"
+
+
+def _save_draft_grade_photos(draft_dir: Path, grade: str, files: list) -> None:
+    g_dir = draft_dir / "photos" / grade
+    if g_dir.exists():
+        shutil.rmtree(g_dir, ignore_errors=True)
+    g_dir.mkdir(parents=True, exist_ok=True)
+    for idx, f_obj in enumerate(files):
+        safe_fname = re.sub(r"[^a-zA-Z0-9._-]", "_", f_obj.name)
+        (g_dir / f"{idx:02d}_{safe_fname}").write_bytes(f_obj.getvalue())
+
+
+def _load_draft_grade_photos(draft_dir: Path, grade: str) -> list[dict[str, Any]]:
+    g_dir = draft_dir / "photos" / grade
+    if not g_dir.exists():
+        return []
+    items: list[dict[str, Any]] = []
+    for p in sorted(g_dir.iterdir()):
+        if p.is_file():
+            orig_name = re.sub(r"^\d{2}_", "", p.name)
+            items.append({"name": orig_name, "bytes": p.read_bytes()})
+    return items
 
 
 def render_html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
@@ -746,6 +836,14 @@ def build_validation_errors_excel(
     return buf.getvalue()
 
 
+# ── Initialize Draft Session ID (Persisted in URL Query Params Across Reloads) ──
+_cleanup_old_drafts(max_age_hours=24)
+qp = st.query_params
+draft_id = qp.get("draft", "")
+if not draft_id:
+    draft_id = uuid.uuid4().hex[:12]
+draft_dir = _get_draft_dir(draft_id)
+
 # ── Top Official Header (Unified Single-Banner Design) ──
 company_logo_file = ROOT / "logos" / "company_logo.png"
 logo_html = ""
@@ -789,7 +887,6 @@ with tab_generate:
     st.markdown('<div class="step-badge">STEP 1 OF 3</div>', unsafe_allow_html=True)
     st.subheader("Enter School & Reporting Period Details")
 
-    qp = st.query_params
     default_school = qp.get("school", "")
     default_loc = qp.get("loc", "")
     default_ay = qp.get("ay", "2026-27")
@@ -847,6 +944,7 @@ with tab_generate:
         )
 
     st.query_params.update({
+        "draft": draft_id,
         "school": school_name,
         "loc": school_location,
         "ay": academic_year,
@@ -856,7 +954,17 @@ with tab_generate:
 
     st.divider()
     st.markdown('<div class="step-badge">STEP 2 OF 3</div>', unsafe_allow_html=True)
-    st.subheader("Upload School Feedback Sheet & School Logo (Both Required)")
+    hdr_s2_c1, hdr_s2_c2 = st.columns([4, 1])
+    with hdr_s2_c1:
+        st.subheader("Upload School Feedback Sheet & School Logo (Both Required)")
+    with hdr_s2_c2:
+        if st.button("🗑️ Clear Saved Draft", help="Clear cached Excel, Logo & Photos to start fresh for a new school"):
+            shutil.rmtree(draft_dir, ignore_errors=True)
+            for k_clear in ("generated_report", "validation_report", "confirm_report_accuracy"):
+                st.session_state.pop(k_clear, None)
+            new_draft_id = uuid.uuid4().hex[:12]
+            st.query_params["draft"] = new_draft_id
+            st.rerun()
 
     u1, u2 = st.columns(2)
     with u1:
@@ -873,8 +981,17 @@ with tab_generate:
             "Upload School Feedback Excel File (.xlsx) *",
             type=["xlsx"],
             label_visibility="collapsed",
-            help="Upload your completed school_feedback.xlsx file.",
+            help="Upload your completed school_feedback.xlsx file (auto-saved across page reloads).",
         )
+        if uploaded_excel is not None:
+            excel_bytes_val = uploaded_excel.getvalue()
+            excel_file_name = uploaded_excel.name
+            _save_draft_excel(draft_dir, excel_file_name, excel_bytes_val)
+        else:
+            excel_bytes_val, excel_file_name = _load_draft_excel(draft_dir)
+            if excel_bytes_val is not None:
+                st.caption(f"💾 **Restored Saved Excel:** `{excel_file_name}` (upload a new file above to replace)")
+
     with u2:
         st.markdown(
             '<div style="font-size:14px; font-weight:400; margin-bottom:4px; line-height:1.6;">'
@@ -886,10 +1003,18 @@ with tab_generate:
             "Upload School Logo * (PNG/JPG)",
             type=["png", "jpg", "jpeg"],
             label_visibility="collapsed",
-            help="Required: Upload the official school logo to display on the dashboard header.",
+            help="Required: Upload the official school logo (auto-saved across page reloads).",
         )
+        if uploaded_school_logo is not None:
+            logo_bytes_val = uploaded_school_logo.getvalue()
+            logo_file_name = uploaded_school_logo.name
+            logo_mime_val = uploaded_school_logo.type or "image/png"
+            _save_draft_logo(draft_dir, logo_file_name, logo_mime_val, logo_bytes_val)
+        else:
+            logo_bytes_val, logo_file_name, logo_mime_val = _load_draft_logo(draft_dir)
+            if logo_bytes_val is not None:
+                st.caption(f"💾 **Restored Saved Logo:** `{logo_file_name}` (upload a new logo above to replace)")
 
-    excel_bytes_val = uploaded_excel.getvalue() if uploaded_excel is not None else None
     academic_year_start_month, start_month_desc = detect_academic_year_start_month(excel_bytes_val)
 
     is_multi_month = (date_from.year != date_to.year) or (date_from.month != date_to.month)
@@ -917,7 +1042,7 @@ with tab_generate:
     for ay_err in ay_validation_errors:
         st.error(f"⚠️ {ay_err}")
 
-    if uploaded_excel is not None:
+    if excel_bytes_val is not None:
         try:
             detected_grades, excel_validation_errors, excel_auto_fixes = inspect_excel_workbook(excel_bytes_val)
             if excel_validation_errors:
@@ -937,23 +1062,36 @@ with tab_generate:
             excel_validation_errors.append(f"Could not read Excel file: {e}")
             st.error(f"❌ Could not read sheets from Excel file: {e}")
 
-    with st.expander("📸 Optional: Upload Grade-Wise Activity Photos (Generates Page 2 Gallery)"):
-        grade_photo_uploads = {}
-        if not uploaded_excel:
+    with st.expander("📸 Optional: Upload Grade-Wise Activity Photos (Generates Page 2 Gallery — Auto-Saved Across Reloads)"):
+        resolved_grade_photos: dict[str, list[dict[str, Any]]] = {}
+        if excel_bytes_val is None:
             st.caption("Upload your Excel file above first to unlock grade-wise photo uploaders.")
         elif not detected_grades:
             st.caption("Fix any workbook formatting issues above to unlock grade-wise photo uploaders.")
         else:
-            st.caption("Upload up to 4 photos for each detected grade. If skipped, a clean 1-page executive report is generated.")
+            st.caption(
+                "Upload up to 4 photos for each detected grade (automatically saved so browser reloads won't lose them). "
+                "If skipped, a clean 1-page executive report is generated."
+            )
             photo_cols = st.columns(3)
             for idx, g in enumerate(detected_grades):
                 with photo_cols[idx % 3]:
-                    grade_photo_uploads[g] = st.file_uploader(
+                    new_uploads = st.file_uploader(
                         f"Grade {g} Photos",
                         type=["png", "jpg", "jpeg", "webp"],
                         accept_multiple_files=True,
-                        key=f"photos_{g}",
+                        key=f"photos_{draft_id}_{g}",
                     )
+                    if new_uploads:
+                        _save_draft_grade_photos(draft_dir, g, new_uploads)
+                        resolved_grade_photos[g] = [
+                            {"name": f.name, "bytes": f.getvalue()} for f in new_uploads
+                        ]
+                    else:
+                        saved_photos = _load_draft_grade_photos(draft_dir, g)
+                        resolved_grade_photos[g] = saved_photos
+                        if saved_photos:
+                            st.caption(f"💾 {len(saved_photos)} saved photo(s) retained for Grade {g}")
 
     st.divider()
     st.markdown('<div class="step-badge">STEP 3 OF 3</div>', unsafe_allow_html=True)
@@ -973,9 +1111,9 @@ with tab_generate:
             missing_fields.append("**Report Start Date**")
         if not date_to:
             missing_fields.append("**Report End Date**")
-        if uploaded_excel is None:
+        if excel_bytes_val is None:
             missing_fields.append("**School Feedback Excel File (.xlsx)**")
-        if uploaded_school_logo is None:
+        if logo_bytes_val is None:
             missing_fields.append("**School Logo (PNG/JPG)**")
 
         if missing_fields:
@@ -1109,21 +1247,20 @@ with tab_generate:
                             report_month = date_to.strftime("%B")
                             charts = build_all_charts(metrics, report_month)
 
-                            b64_logo = base64.b64encode(uploaded_school_logo.getvalue()).decode()
-                            mime_logo = uploaded_school_logo.type or "image/png"
-                            school_logo_uri = f"data:{mime_logo};base64,{b64_logo}"
+                            b64_logo = base64.b64encode(logo_bytes_val).decode()
+                            school_logo_uri = f"data:{logo_mime_val};base64,{b64_logo}"
 
                             act_tmp_dir = tmp_path / "activity_images"
                             act_tmp_dir.mkdir()
                             has_any_photos = False
-                            for g, files in grade_photo_uploads.items():
-                                if files:
+                            for g, photo_items in resolved_grade_photos.items():
+                                if photo_items:
                                     has_any_photos = True
                                     g_num = ROMAN_GRADES.index(g)  # 0 for PRE-K, 1..10 for I..X
                                     g_folder = act_tmp_dir / f"grade{g_num}"
                                     g_folder.mkdir(exist_ok=True)
-                                    for f_idx, f_obj in enumerate(files):
-                                        (g_folder / f"img_{f_idx}_{f_obj.name}").write_bytes(f_obj.getvalue())
+                                    for f_idx, p_obj in enumerate(photo_items):
+                                        (g_folder / f"img_{f_idx}_{p_obj['name']}").write_bytes(p_obj["bytes"])
 
                             gallery_rows, rows, distribution, block_h = [], 0, [], 250
                             if has_any_photos:
@@ -1714,7 +1851,7 @@ with tab_guide:
 
         ### 2. Fill All Required Details & Upload on the First Tab
 - Enter your **School Name**, **Academic Year**, **City / Location**, and **Report Date Range** (both dates within the same month).
-- Upload both your **School Feedback Excel File (`.xlsx`)** and your **School Logo (`.png` / `.jpg`)** — active grades and academic year start month are detected automatically.
+- Upload both your **School Feedback Excel File (`.xlsx`)** and your **School Logo (`.png` / `.jpg`)** — all uploaded files are auto-saved so browser reloads won't lose your work.
 - Optionally upload grade-wise classroom photos for Page 2.
 
         ### 3. Preview, Verify & Download
