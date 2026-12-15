@@ -496,8 +496,10 @@ def _extract_all_dates_from_series(date_series: pd.Series) -> pd.Series:
 
 def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, str]:
     """
-    Infers the academic year start month from the earliest valid date in the Feedback sheet
-    (and Done dates in grade sheets as fallback). Defaults to 4 (April) if no dates exist yet.
+    Infers the academic year start month (March–August window) from the earliest valid
+    date in the Feedback sheet (and Done dates in grade sheets as fallback).
+    Ignores late-year dates (Sep–Feb) so a stray December entry never shifts the
+    Academic Year window to Dec–Nov. Defaults to 4 (April) if none exist.
     Returns (start_month_int, human_readable_description).
     """
     candidate_dates: list[datetime.date] = []
@@ -512,7 +514,7 @@ def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, st
                 if "Date" in df_fb.columns:
                     parsed = _extract_all_dates_from_series(df_fb["Date"])
                     if not parsed.empty:
-                        candidate_dates.append(parsed.min().date())
+                        candidate_dates.extend(d.date() for d in parsed.dropna())
 
             if not candidate_dates:
                 for sheet in xl.sheet_names:
@@ -530,8 +532,10 @@ def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, st
         except Exception:
             pass
 
-    if candidate_dates:
-        earliest_dt = min(candidate_dates)
+    # Only treat March–August (months 3..8) as valid academic year start months
+    valid_ay_starts = [d for d in candidate_dates if 3 <= d.month <= 8]
+    if valid_ay_starts:
+        earliest_dt = min(valid_ay_starts)
         start_m = earliest_dt.month
         month_name = earliest_dt.strftime("%B")
         return (
