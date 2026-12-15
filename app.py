@@ -729,6 +729,7 @@ def build_sample_excel_bytes() -> bytes:
 
         for g in ["III", "IV"]:
             grade_df = pd.DataFrame([
+                ["", "", "", "Delivery Status by Section", ""],
                 ["Module", "Sub Module", "Lesson Plan", "A", "B"],
                 ["Conceptual", "Science", "Water Cycle", "Done-15/10/2026", ""],
                 ["Robotics & Engineering", "Mechatronics", "Music LEDs", "", ""],
@@ -901,6 +902,108 @@ def build_validation_errors_excel(
             ws_ref.column_dimensions["B"].width = 32
 
     return buf.getvalue()
+
+
+def render_kpi_help_guide(expanded: bool = False) -> None:
+    """
+    Renders an interactive, mobile-friendly KPI & Chart Calculation Reference
+    with native Streamlit '?' help tooltips so educators can verify every number.
+    """
+    with st.expander("❓ How Every KPI Card & Chart Is Calculated (Tap '?' Icons or Expand for Details)", expanded=expanded):
+        st.caption(
+            "Hover over or tap any **(?)** icon beside a metric below for a quick definition, "
+            "or check the formula table for exact sheet sources."
+        )
+
+        g_tab1, g_tab2, g_tab3 = st.tabs([
+            "📅 Monthly View KPIs (5 Cards)",
+            "📈 Academic Year View KPIs (4 Cards)",
+            "📊 Dashboard Charts (4 Graphs)",
+        ])
+
+        with g_tab1:
+            m1, m2, m3, m4, m5 = st.columns(5)
+            m1.metric(
+                "Grades Covered",
+                "Source: Feedback",
+                help="Count of distinct active grades (e.g., III–IX) with at least one conducted session (Class Conducted = 1) during the selected reporting month.",
+            )
+            m2.metric(
+                "Monthly Activities",
+                "Source: Feedback",
+                help="Count of unique (Grade, Activity Performed) pairs delivered in the selected month where Class Conducted = 1 and Sub Module is filled. Teaching the same activity to Sections A, B, and C counts as 1 unique activity for that grade.",
+            )
+            m3.metric(
+                "Monthly Sessions",
+                "Source: Feedback",
+                help="Total number of conducted class rows (Class Conducted = 1) in the Feedback tab during the selected reporting month. Every conducted row counts as 1 session.",
+            )
+            m4.metric(
+                "Monthly No-Shows",
+                "Source: Feedback",
+                help="Total number of scheduled class rows marked Class Conducted = 0 (cancelled due to holidays, exams, or school events) during the selected reporting month.",
+            )
+            m5.metric(
+                "Monthly Completion %",
+                "Source: Grade Tabs",
+                help="Formula: (Lessons whose majority of sections have Done-DD/MM/YYYY in this reporting month ÷ Total planned lessons across all Grade tabs for the full academic year) × 100.",
+            )
+            st.markdown(
+                """
+| Monthly KPI Card | Excel Tab Source | Exact Formula & Rule |
+| :--- | :--- | :--- |
+| **Grades Covered** | `Feedback` tab | Distinct grades with `Class Conducted = 1` between Report Start & End Dates. |
+| **Monthly Activities Conducted** | `Feedback` tab | Unique `(Grade, Activity Performed)` pairs with `Class Conducted = 1` and non-empty `Sub Module` in the selected month. |
+| **Monthly Sessions Delivered** | `Feedback` tab | Total rows with `Class Conducted = 1` in the selected month (each conducted row = 1 session). |
+| **Monthly No-Shows** | `Feedback` tab | Total rows with `Class Conducted = 0` in the selected month (blank holiday rows without Class/Conducted=0 are tracked separately in Portal Intelligence). |
+| **Monthly Completion Rate (%)** | Grade tabs (`I`–`X`) | `round((Lessons completed by majority of sections in this month ÷ Total planned lessons for the full year) × 100)`. |
+                """
+            )
+
+        with g_tab2:
+            y1, y2, y3, y4 = st.columns(4)
+            y1.metric(
+                "YTD Grades Covered",
+                "Source: Feedback",
+                help="Count of distinct active grades with at least one conducted session (Class Conducted = 1) from the start of the Academic Year through the Report End Date.",
+            )
+            y2.metric(
+                "Total Activities (YTD)",
+                "Source: Feedback",
+                help="Count of unique (Grade, Activity Performed) pairs with Class Conducted = 1 and a non-empty Sub Module from the start of the Academic Year through the Report End Date.",
+            )
+            y3.metric(
+                "Total Sessions (YTD)",
+                "Source: Feedback",
+                help="Cumulative count of all rows marked Class Conducted = 1 in the Feedback tab from the start of the Academic Year through the Report End Date.",
+            )
+            y4.metric(
+                "Overall Completion %",
+                "Source: Grade Tabs",
+                help="Formula: (Lessons across all Grade tabs with at least one section marked Done-DD/MM/YYYY up to the Report End Date ÷ Total planned lessons for the full academic year) × 100.",
+            )
+            st.markdown(
+                """
+| Academic Year KPI Card | Excel Tab Source | Exact Formula & Rule |
+| :--- | :--- | :--- |
+| **Grades Covered (YTD)** | `Feedback` tab | Distinct grades with `Class Conducted = 1` from Academic Year start through Report End Date. |
+| **Total Activities Conducted** | `Feedback` tab | Unique `(Grade, Activity Performed)` pairs with `Class Conducted = 1` and non-empty `Sub Module` from Academic Year start through Report End Date. |
+| **Total Sessions Delivered** | `Feedback` tab | Total rows with `Class Conducted = 1` from Academic Year start through Report End Date. |
+| **Overall Completion Rate (%)** | Grade tabs (`I`–`X`) | `round((Lessons with ≥1 section marked Done on or before Report End Date ÷ Total planned lessons for the full year) × 100)`. |
+                """
+            )
+
+        with g_tab3:
+            st.markdown(
+                """
+| Dashboard Chart | Excel Tab Source | How Each Bar / Line / Slice Is Calculated |
+| :--- | :--- | :--- |
+| **1. Activities Conducted Per Grade** *(Grouped Bar Chart)* | `Feedback` + Grade tabs | • **Monthly (Bright Bar):** Unique `(Grade, Activity)` in `Feedback` for the selected month.<br>• **Cumulative (Darker Bar):** Unique `(Grade, Activity)` in `Feedback` from Academic Year start through Report End Date.<br>• **Planned (Grey Bar):** Total lesson rows (Row 3 onward) listed in that Grade's curriculum tab. |
+| **2. Session Completion Trend** *(Line Chart)* | `Feedback` tab | • **Monthly Sessions (Orange Line):** Count of `Class Conducted = 1` rows in each calendar month.<br>• **YTD Cumulative Sessions (Blue Line):** Running cumulative sum of `Class Conducted = 1` rows from the start of the Academic Year. |
+| **3. Sub Module Distribution** *(Donut Chart)* | `Feedback` tab | Share of **Monthly Activities Conducted** (`Class Conducted = 1`, unique per grade) grouped by `Sub Module` (top 7 shown individually; remaining grouped into `Others`). |
+| **4. Module Distribution** *(Stacked Bar Chart)* | `Feedback` tab | Breakdown of **Monthly Activities Conducted** per grade across `Conceptual`, `Robotics & Engineering`, `Technology`, and `Life Skills`. |
+                """
+            )
 
 
 # ── Initialize Draft Session ID (Persisted in URL Query Params Across Reloads) ──
@@ -1492,11 +1595,31 @@ with tab_generate:
         mk = rep["monthly_kpis"]
         ck = rep["cumulative_kpis"]
         k1, k2, k3, k4, k5 = st.columns(5)
-        k1.metric("Grades Covered", f"{mk['grades_covered']} ({mk['grades_range']})")
-        k2.metric("Monthly Activities", mk["total_activities"])
-        k3.metric("Monthly Sessions", mk["total_sessions"])
-        k4.metric("Monthly No-Shows", mk["total_no_shows"])
-        k5.metric("YTD Completion", f"{ck['completion_rate']}%")
+        k1.metric(
+            "Grades Covered",
+            f"{mk['grades_covered']} ({mk['grades_range']})",
+            help="Distinct active grades with at least one conducted session (Class Conducted = 1) in this reporting month.",
+        )
+        k2.metric(
+            "Monthly Activities",
+            mk["total_activities"],
+            help="Unique (Grade, Activity Performed) pairs with Class Conducted = 1 and a filled Sub Module in this reporting month.",
+        )
+        k3.metric(
+            "Monthly Sessions",
+            mk["total_sessions"],
+            help="Total conducted class rows (Class Conducted = 1) in the Feedback sheet during this reporting month.",
+        )
+        k4.metric(
+            "Monthly No-Shows",
+            mk["total_no_shows"],
+            help="Total scheduled class rows marked Class Conducted = 0 during this reporting month.",
+        )
+        k5.metric(
+            "YTD Completion",
+            f"{ck['completion_rate']}%",
+            help="Lessons across all Grade tabs with at least one section marked Done up to the Report End Date ÷ Total planned lessons for the full academic year.",
+        )
 
         # ── Web-Portal-Only Intelligence Panel (Not included in PDF) ──
         insights = rep.get("portal_insights", {})
@@ -1573,6 +1696,9 @@ with tab_generate:
                             st.dataframe(pd.DataFrame(neg_list), use_container_width=True, hide_index=True)
                         else:
                             st.caption("No negative feedback or operational concerns logged this month.")
+
+        # ── Interactive KPI & Chart Calculation Helper (Works on All Devices) ──
+        render_kpi_help_guide(expanded=False)
 
         # ── GATE 3: Show Unverified Preview Banner Until Teacher Confirms ──
         is_currently_verified = bool(st.session_state.get("confirm_report_accuracy", False))
@@ -1934,6 +2060,8 @@ with tab_guide:
 - Use the **🎯 Activity Execution Advisor** tab anytime before class to view cross-school execution tips and pending curriculum priorities.
         """
     )
+
+    render_kpi_help_guide(expanded=True)
 
     st.download_button(
         label="📄 Download Sample Excel Template (school_feedback_template.xlsx)",
