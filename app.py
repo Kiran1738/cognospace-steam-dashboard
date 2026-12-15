@@ -10,6 +10,7 @@ import time
 import uuid
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import streamlit as st
@@ -46,6 +47,68 @@ st.set_page_config(
     page_icon="🚀",
     layout="wide",
 )
+
+
+def enforce_org_login() -> dict[str, str]:
+    """
+    Requires Google OAuth login and strictly restricts access to official
+    organization domain emails (e.g., @cognospace.in).
+    """
+    if "auth" not in st.secrets:
+        return {"email": "local-dev@cognospace.in", "name": "Local Developer"}
+
+    allowed_domain = str(st.secrets["auth"].get("allowed_domain", "cognospace.in")).strip().lower()
+    allowed_emails = {
+        str(e).strip().lower()
+        for e in st.secrets["auth"].get("allowed_emails", [])
+        if str(e).strip()
+    }
+
+    if not st.user.is_logged_in:
+        st.markdown(
+            f"""
+            <div style="max-width:520px; margin:4rem auto 1.2rem auto; padding:2.2rem; border-radius:14px;
+                        background:#ffffff; border:1px solid #d8e3ef; box-shadow:0 10px 28px rgba(20,40,75,0.12);
+                        text-align:center;">
+                <div style="font-size:0.78rem; font-weight:700; letter-spacing:1.4px; color:#f58220; text-transform:uppercase;">
+                    CognoSpace Internal Portal
+                </div>
+                <h2 style="color:#1f3c68; margin:0.4rem 0 0.8rem 0;">Educator Sign-In Required</h2>
+                <p style="color:#5a6b7d; font-size:0.95rem; line-height:1.5; margin-bottom:0.4rem;">
+                    Access to the <strong>Monthly STEAM Delivery Dashboard Generator</strong> is restricted to
+                    authorized CognoSpace educators (<strong>@{allowed_domain}</strong>).
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        _, btn_col, _ = st.columns([1.2, 1.6, 1.2])
+        with btn_col:
+            st.button(
+                f"🔐 Sign in with @{allowed_domain} Google Account",
+                on_click=st.login,
+                type="primary",
+                use_container_width=True,
+            )
+        st.stop()
+
+    user_email = str(getattr(st.user, "email", "") or "").strip().lower()
+    user_name = str(getattr(st.user, "name", "") or user_email).strip()
+
+    is_authorized = user_email.endswith(f"@{allowed_domain}") or (user_email in allowed_emails)
+    if not is_authorized:
+        st.error(
+            f"🚫 **Access Denied — Unauthorized Account (`{user_email}`):**\n\n"
+            f"Only official **`@{allowed_domain}`** organization email accounts can access this portal. "
+            "Please sign out and log in with your CognoSpace Google account."
+        )
+        st.button("🔄 Switch to CognoSpace Account (Sign Out)", on_click=st.logout, type="primary")
+        st.stop()
+
+    return {"email": user_email, "name": user_name}
+
+
+current_user = enforce_org_login()
 
 # ── Official CognoSpace Styling ──
 st.markdown(
@@ -847,6 +910,14 @@ draft_id = qp.get("draft", "")
 if not draft_id:
     draft_id = uuid.uuid4().hex[:12]
 draft_dir = _get_draft_dir(draft_id)
+
+# ── Signed-In Educator Status Bar ──
+if "auth" in st.secrets:
+    u_col1, u_col2 = st.columns([5, 1])
+    with u_col1:
+        st.caption(f"👤 Signed in as **{current_user['name']}** (`{current_user['email']}`)")
+    with u_col2:
+        st.button("🚪 Sign Out", on_click=st.logout, use_container_width=True)
 
 # ── Top Official Header (Unified Single-Banner Design) ──
 company_logo_file = ROOT / "logos" / "company_logo.png"
