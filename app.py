@@ -2539,7 +2539,7 @@ with tab_live:
 
             st.divider()
 
-            # ── Row 1 of Interactive Charts (Hover Pop-Out & Zoom Enabled) ──
+            # ── Row 1 of Interactive Charts (Altair v6 Schema-Safe Hover Pop-Outs) ──
             ch_col1, ch_col2 = st.columns(2)
 
             with ch_col1:
@@ -2670,7 +2670,7 @@ with tab_live:
                 else:
                     st.caption("Zero conducted sessions in the selected filter range.")
 
-            # ── Row 2 of Interactive Charts: Donut Pop-Out & Stacked Bar Pop-Out ──
+            # ── Row 2 of Interactive Charts: Layered Donut Slice Pop-Out & Stacked Bar Pop-Out ──
             ch_col3, ch_col4 = st.columns(2)
 
             with ch_col3:
@@ -2691,31 +2691,38 @@ with tab_live:
                         on="pointerover",
                         empty=False,
                     )
-                    donut_chart = (
-                        alt.Chart(sub_counts)
-                        .mark_arc(innerRadius=54, padAngle=0.025, cornerRadius=4)
-                        .encode(
-                            theta=alt.Theta("Activities:Q", stack=True),
-                            radius=alt.condition(hover_slice, alt.value(132), alt.value(112)),
-                            color=alt.Color(
-                                "Sub_Module:N",
-                                title="Sub Module",
-                                scale=alt.Scale(
-                                    range=["#1f3c68", "#f58220", "#2b6cb0", "#38bdf8", "#10b981", "#8b5cf6", "#ec4899", "#64748b"]
-                                ),
+                    base_donut = alt.Chart(sub_counts).encode(
+                        theta=alt.Theta("Activities:Q", stack=True),
+                        color=alt.Color(
+                            "Sub_Module:N",
+                            title="Sub Module",
+                            scale=alt.Scale(
+                                range=["#1f3c68", "#f58220", "#2b6cb0", "#38bdf8", "#10b981", "#8b5cf6", "#ec4899", "#64748b"]
                             ),
-                            opacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.84)),
-                            stroke=alt.condition(hover_slice, alt.value("#ffffff"), alt.value("transparent")),
-                            strokeWidth=alt.condition(hover_slice, alt.value(2.5), alt.value(0)),
-                            tooltip=[
-                                alt.Tooltip("Sub_Module:N", title="Sub Module"),
-                                alt.Tooltip("Activities:Q", title="Unique Activities"),
-                                alt.Tooltip("Share:N", title="Share"),
-                            ],
-                        )
-                        .add_params(hover_slice)
-                        .properties(height=330)
+                        ),
+                        tooltip=[
+                            alt.Tooltip("Sub_Module:N", title="Sub Module"),
+                            alt.Tooltip("Activities:Q", title="Unique Activities"),
+                            alt.Tooltip("Share:N", title="Share"),
+                        ],
                     )
+                    donut_main = (
+                        base_donut.mark_arc(innerRadius=54, outerRadius=112, padAngle=0.025, cornerRadius=4)
+                        .encode(opacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.84)))
+                        .add_params(hover_slice)
+                    )
+                    donut_pop = (
+                        base_donut.mark_arc(
+                            innerRadius=54,
+                            outerRadius=132,
+                            padAngle=0.025,
+                            cornerRadius=4,
+                            stroke="#ffffff",
+                            strokeWidth=2.5,
+                        )
+                        .transform_filter(hover_slice)
+                    )
+                    donut_chart = (donut_main + donut_pop).properties(height=330)
                     st.altair_chart(donut_chart, use_container_width=True)
                 else:
                     st.caption("No sub-module activity data for the selected filters.")
