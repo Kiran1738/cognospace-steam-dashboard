@@ -66,12 +66,10 @@ def _load_cognospace_favicon() -> Image.Image | str:
         try:
             img = Image.open(logo_path).convert("RGBA")
             w, h = img.size
-            # Crop the square emblem on the left side of the horizontal wordmark
             emblem_box = img.crop((0, 0, min(w, int(h * 1.08)), h))
             bbox = emblem_box.getbbox()
             if bbox:
                 emblem_box = emblem_box.crop(bbox)
-            # Pad to a centered square so browsers don't distort the aspect ratio
             ew, eh = emblem_box.size
             side = max(ew, eh)
             square_icon = Image.new("RGBA", (side, side), (0, 0, 0, 0))
@@ -1315,27 +1313,37 @@ def render_kpi_help_guide(expanded: bool = False) -> None:
             m1, m2, m3, m4, m5 = st.columns(5)
             m1.metric(
                 "Grades Covered",
-                "Source: Feedback",
+                "Feedback",
+                delta="Source: Feedback tab",
+                delta_color="off",
                 help="Count of distinct active grades (e.g., III–IX) with at least one conducted session (Class Conducted = 1) during the selected reporting month.",
             )
             m2.metric(
                 "Monthly Activities",
-                "Source: Feedback",
+                "Feedback",
+                delta="Source: Feedback tab",
+                delta_color="off",
                 help="Count of unique (Grade, Activity Performed) pairs delivered in the selected month where Class Conducted = 1 and Sub Module is filled. Teaching the same activity to Sections A, B, and C counts as 1 unique activity for that grade.",
             )
             m3.metric(
                 "Monthly Sessions",
-                "Source: Feedback",
+                "Feedback",
+                delta="Source: Feedback tab",
+                delta_color="off",
                 help="Total number of conducted class rows (Class Conducted = 1) in the Feedback tab during the selected reporting month. Every conducted row counts as 1 session.",
             )
             m4.metric(
                 "Monthly No-Shows",
-                "Source: Feedback",
+                "Feedback",
+                delta="Source: Feedback tab",
+                delta_color="off",
                 help="Total number of scheduled class rows marked Class Conducted = 0 (cancelled due to holidays, exams, or school events) during the selected reporting month.",
             )
             m5.metric(
                 "Monthly Completion %",
-                "Source: Grade Tabs",
+                "Grade Tabs",
+                delta="Source: Grade tabs",
+                delta_color="off",
                 help="Formula: (Lessons whose majority of sections have Done-DD/MM/YYYY in this reporting month ÷ Total planned lessons across all Grade tabs for the full academic year) × 100.",
             )
             st.markdown(
@@ -1354,22 +1362,30 @@ def render_kpi_help_guide(expanded: bool = False) -> None:
             y1, y2, y3, y4 = st.columns(4)
             y1.metric(
                 "YTD Grades Covered",
-                "Source: Feedback",
+                "Feedback",
+                delta="Source: Feedback tab",
+                delta_color="off",
                 help="Count of distinct active grades with at least one conducted session (Class Conducted = 1) from the start of the Academic Year through the Report End Date.",
             )
             y2.metric(
                 "Total Activities (YTD)",
-                "Source: Feedback",
+                "Feedback",
+                delta="Source: Feedback tab",
+                delta_color="off",
                 help="Count of unique (Grade, Activity Performed) pairs with Class Conducted = 1 and a non-empty Sub Module from the start of the Academic Year through the Report End Date.",
             )
             y3.metric(
                 "Total Sessions (YTD)",
-                "Source: Feedback",
+                "Feedback",
+                delta="Source: Feedback tab",
+                delta_color="off",
                 help="Cumulative count of all rows marked Class Conducted = 1 in the Feedback tab from the start of the Academic Year through the Report End Date.",
             )
             y4.metric(
                 "Overall Completion %",
-                "Source: Grade Tabs",
+                "Grade Tabs",
+                delta="Source: Grade tabs",
+                delta_color="off",
                 help="Formula: (Lessons across all Grade tabs with at least one section marked Done-DD/MM/YYYY up to the Report End Date ÷ Total planned lessons for the full academic year) × 100.",
             )
             st.markdown(
