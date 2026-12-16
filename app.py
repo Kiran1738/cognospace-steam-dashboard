@@ -49,10 +49,105 @@ st.set_page_config(
 )
 
 
+def _build_login_hero_visual() -> str:
+    """
+    Returns an <img> tag if assets/login_hero.(png|jpg|webp) exists; otherwise renders
+    a crisp built-in Space-Station / STEAM orbital SVG card matching the SpaceStation theme.
+    """
+    for candidate in (
+        ROOT / "assets" / "login_hero.png",
+        ROOT / "assets" / "login_hero.jpg",
+        ROOT / "assets" / "login_hero.jpeg",
+        ROOT / "assets" / "login_hero.webp",
+    ):
+        if candidate.exists():
+            uri = path_to_data_uri(candidate)
+            return f'<img src="{uri}" alt="CognoSpace STEAM Station" style="width:100%; height:100%; object-fit:cover; display:block;" />'
+
+    return """
+    <svg viewBox="0 0 640 270" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <radialGradient id="earthGlow" cx="50%" cy="115%" r="85%">
+          <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.55"/>
+          <stop offset="45%" stop-color="#1d4ed8" stop-opacity="0.28"/>
+          <stop offset="100%" stop-color="#090d16" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="sunBurst" cx="18%" cy="48%" r="42%">
+          <stop offset="0%" stop-color="#fffbeb" stop-opacity="0.95"/>
+          <stop offset="28%" stop-color="#f59e0b" stop-opacity="0.45"/>
+          <stop offset="100%" stop-color="#090d16" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="hullGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#f8fafc"/>
+          <stop offset="55%" stop-color="#cbd5e1"/>
+          <stop offset="100%" stop-color="#64748b"/>
+        </linearGradient>
+        <linearGradient id="solarPanel" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#1e3a8a"/>
+          <stop offset="50%" stop-color="#2563eb"/>
+          <stop offset="100%" stop-color="#0f172a"/>
+        </linearGradient>
+      </defs>
+
+      <!-- Deep Space Backdrop -->
+      <rect width="640" height="270" fill="#090e1a"/>
+      <rect width="640" height="270" fill="url(#earthGlow)"/>
+      <rect width="640" height="270" fill="url(#sunBurst)"/>
+
+      <!-- Stars -->
+      <g fill="#ffffff" opacity="0.75">
+        <circle cx="62" cy="36" r="1.2"/><circle cx="145" cy="24" r="1.6"/><circle cx="240" cy="42" r="1.1"/>
+        <circle cx="385" cy="28" r="1.5"/><circle cx="490" cy="45" r="1.2"/><circle cx="575" cy="32" r="1.7"/>
+        <circle cx="95" cy="84" r="1.1"/><circle cx="520" cy="78" r="1.3"/><circle cx="605" cy="105" r="1.1"/>
+      </g>
+
+      <!-- Curved Earth Horizon & City Lights -->
+      <path d="M -40 235 Q 320 155 680 235 L 680 270 L -40 270 Z" fill="#0c192e"/>
+      <path d="M -40 235 Q 320 155 680 235" fill="none" stroke="#60a5fa" stroke-width="2.2" opacity="0.8"/>
+      <g fill="#fbbf24" opacity="0.65">
+        <circle cx="180" cy="236" r="1.5"/><circle cx="215" cy="228" r="1.8"/><circle cx="265" cy="221" r="1.4"/>
+        <circle cx="310" cy="218" r="2.0"/><circle cx="348" cy="222" r="1.6"/><circle cx="402" cy="229" r="1.7"/>
+        <circle cx="455" cy="238" r="1.4"/><circle cx="290" cy="242" r="1.3"/><circle cx="375" cy="244" r="1.5"/>
+      </g>
+
+      <!-- Solar Array Wings (Left & Right) -->
+      <g stroke="#93c5fd" stroke-width="0.8">
+        <rect x="88" y="42" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
+        <rect x="140" y="42" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
+        <rect x="88" y="138" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
+        <rect x="140" y="138" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
+
+        <rect x="456" y="42" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
+        <rect x="508" y="42" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
+        <rect x="456" y="138" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
+        <rect x="508" y="138" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
+      </g>
+
+      <!-- Main Structural Truss -->
+      <rect x="82" y="122" width="476" height="8" rx="3" fill="#94a3b8"/>
+
+      <!-- Pressurized Core Modules -->
+      <rect x="206" y="106" width="228" height="40" rx="12" fill="url(#hullGrad)" stroke="#475569" stroke-width="1.2"/>
+      <rect x="292" y="76" width="56" height="102" rx="10" fill="url(#hullGrad)" stroke="#475569" stroke-width="1.2"/>
+      <circle cx="320" cy="126" r="22" fill="#1e293b" stroke="#f59e0b" stroke-width="2.5"/>
+      <circle cx="320" cy="126" r="13" fill="#38bdf8" opacity="0.85"/>
+      <!-- Warm Cabin Windows -->
+      <rect x="232" y="120" width="14" height="8" rx="2" fill="#fbbf24"/>
+      <rect x="256" y="120" width="14" height="8" rx="2" fill="#fbbf24"/>
+      <rect x="370" y="120" width="14" height="8" rx="2" fill="#fbbf24"/>
+      <rect x="394" y="120" width="14" height="8" rx="2" fill="#fbbf24"/>
+      <!-- Docking Node & Dish -->
+      <rect x="307" y="54" width="26" height="22" rx="4" fill="#cbd5e1"/>
+      <path d="M 304 54 Q 320 40 336 54" fill="none" stroke="#f59e0b" stroke-width="2.2"/>
+    </svg>
+    """
+
+
 def enforce_org_login() -> dict[str, str]:
     """
     Requires Google OAuth login and strictly restricts access to official
     organization domain emails (e.g., @cognospace.in).
+    Renders a full-viewport split-screen login experience modeled after SpaceStation CognoSpace.
     """
     if "auth" not in st.secrets:
         return {"email": "local-dev@cognospace.in", "name": "Local Developer"}
@@ -65,31 +160,220 @@ def enforce_org_login() -> dict[str, str]:
     }
 
     if not st.user.is_logged_in:
+        hero_visual_html = _build_login_hero_visual()
         st.markdown(
-            f"""
-            <div style="max-width:520px; margin:4rem auto 1.2rem auto; padding:2.2rem; border-radius:14px;
-                        background:#ffffff; border:1px solid #d8e3ef; box-shadow:0 10px 28px rgba(20,40,75,0.12);
-                        text-align:center;">
-                <div style="font-size:0.78rem; font-weight:700; letter-spacing:1.4px; color:#f58220; text-transform:uppercase;">
-                    CognoSpace Internal Portal
-                </div>
-                <h2 style="color:#1f3c68; margin:0.4rem 0 0.8rem 0;">Educator Sign-In Required</h2>
-                <p style="color:#5a6b7d; font-size:0.95rem; line-height:1.5; margin-bottom:0.4rem;">
-                    Access to the <strong>Monthly STEAM Delivery Dashboard Generator</strong> is restricted to
-                    authorized CognoSpace educators (<strong>@{allowed_domain}</strong>).
-                </p>
-            </div>
+            """
+            <style>
+            /* Full-bleed split-screen reset for login view */
+            header[data-testid="stHeader"],
+            div[data-testid="stToolbar"],
+            div[data-testid="stDecoration"] {
+                display: none !important;
+            }
+            .stApp {
+                background: #f5f4f0 !important;
+            }
+            .block-container {
+                padding: 0 !important;
+                max-width: 100% !important;
+            }
+            div[data-testid="stHorizontalBlock"] {
+                gap: 0 !important;
+                min-height: 100vh !important;
+                align-items: stretch !important;
+            }
+            /* Left column: Deep Space Navy with warm radial amber glow */
+            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child {
+                background:
+                    radial-gradient(circle at 68% 24%, rgba(245, 158, 11, 0.20) 0%, rgba(245, 158, 11, 0.05) 34%, rgba(15, 21, 35, 0) 66%),
+                    linear-gradient(160deg, #0d1322 0%, #11192c 55%, #0b101d 100%) !important;
+                padding: 3.4rem 4rem !important;
+                display: flex !important;
+                flex-direction: column !important;
+                justify-content: center !important;
+                min-height: 100vh !important;
+            }
+            /* Right column: Warm off-white sign-in canvas */
+            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child {
+                background-color: #f5f4f0 !important;
+                padding: 3.4rem 4.5rem !important;
+                display: flex !important;
+                flex-direction: column !important;
+                justify-content: center !important;
+                min-height: 100vh !important;
+            }
+            .cs-brand-row {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                font-size: 1.08rem;
+                font-weight: 700;
+                color: #ffffff;
+                margin-bottom: 0.45rem;
+            }
+            .cs-brand-spark {
+                color: #f8fafc;
+                font-size: 1.15rem;
+            }
+            .cs-brand-accent {
+                color: #f59e0b;
+            }
+            .cs-eyebrow {
+                font-size: 0.72rem;
+                font-weight: 700;
+                letter-spacing: 2.2px;
+                text-transform: uppercase;
+                color: #eab308;
+                margin-bottom: 1.65rem;
+            }
+            .cs-hero-title {
+                font-size: clamp(2.1rem, 3.2vw, 3.05rem);
+                font-weight: 800;
+                line-height: 1.12;
+                letter-spacing: -0.03em;
+                color: #ffffff;
+                margin: 0 0 1.25rem 0;
+                max-width: 520px;
+            }
+            .cs-hero-sub {
+                font-size: 0.98rem;
+                line-height: 1.65;
+                color: #94a3b8;
+                margin: 0 0 2.2rem 0;
+                max-width: 500px;
+            }
+            .cs-hero-card {
+                width: 100%;
+                max-width: 520px;
+                height: 235px;
+                border-radius: 18px;
+                overflow: hidden;
+                border: 1px solid rgba(148, 163, 184, 0.22);
+                box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45);
+                background: #090e1a;
+            }
+            .cs-signin-wrap {
+                max-width: 390px;
+                width: 100%;
+                margin: 0 auto;
+            }
+            .cs-shield-badge {
+                width: 44px;
+                height: 44px;
+                border-radius: 12px;
+                background: #f5e6cf;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                margin-bottom: 1.35rem;
+            }
+            .cs-welcome-title {
+                font-size: 1.85rem;
+                font-weight: 800;
+                color: #18181b;
+                letter-spacing: -0.02em;
+                margin: 0 0 0.35rem 0;
+            }
+            .cs-welcome-sub {
+                font-size: 0.92rem;
+                color: #71717a;
+                margin: 0 0 1.65rem 0;
+            }
+            /* Style the Streamlit sign-in button as a crisp white Google card button */
+            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child div.stButton > button {
+                background-color: #ffffff !important;
+                color: #18181b !important;
+                border: 1px solid #e4e4e7 !important;
+                border-radius: 10px !important;
+                padding: 0.72rem 1.25rem !important;
+                font-weight: 600 !important;
+                font-size: 0.95rem !important;
+                box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05) !important;
+                transition: all 0.18s ease !important;
+            }
+            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child div.stButton > button:hover {
+                background-color: #fafafa !important;
+                border-color: #cbd5e1 !important;
+                box-shadow: 0 6px 16px rgba(15, 23, 42, 0.09) !important;
+                transform: translateY(-1px);
+            }
+            .cs-signin-footnote {
+                font-size: 0.76rem;
+                line-height: 1.5;
+                color: #8a8a93;
+                text-align: center;
+                margin-top: 1.15rem;
+            }
+            @media (max-width: 900px) {
+                div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child,
+                div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child {
+                    min-height: auto !important;
+                    padding: 2.2rem 1.5rem !important;
+                }
+            }
+            </style>
             """,
             unsafe_allow_html=True,
         )
-        _, btn_col, _ = st.columns([1.2, 1.6, 1.2])
-        with btn_col:
-            st.button(
-                f"🔐 Sign in with @{allowed_domain} Google Account",
-                on_click=st.login,
-                type="primary",
-                use_container_width=True,
+
+        left_col, right_col = st.columns([1.05, 0.95], gap="small")
+
+        with left_col:
+            st.markdown(
+                f"""
+                <div style="max-width:540px; margin:0 auto;">
+                    <div class="cs-brand-row">
+                        <span class="cs-brand-spark">✦</span>
+                        <span>STEAM Portal</span>
+                        <span class="cs-brand-accent">CognoSpace</span>
+                    </div>
+                    <div class="cs-eyebrow">ONE OPERATING UNIVERSE</div>
+                    <h1 class="cs-hero-title">Every school docks to one trusted STEAM master.</h1>
+                    <p class="cs-hero-sub">
+                        Monthly Delivery Reports, Curriculum Tracking, Session Validation,
+                        Portal Intelligence, and Cross-School Execution Advisor—assembled module by module.
+                    </p>
+                    <div class="cs-hero-card">
+                        {hero_visual_html}
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
             )
+
+        with right_col:
+            st.markdown(
+                f"""
+                <div class="cs-signin-wrap">
+                    <div class="cs-shield-badge">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                            <path d="m9 12 2 2 4-4"/>
+                        </svg>
+                    </div>
+                    <h2 class="cs-welcome-title">Welcome aboard</h2>
+                    <p class="cs-welcome-sub">Use your CognoSpace Google Workspace account.</p>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            _, btn_wrap, _ = st.columns([0.12, 0.76, 0.12])
+            with btn_wrap:
+                st.button(
+                    "Continue with Google",
+                    on_click=st.login,
+                    use_container_width=True,
+                )
+                st.markdown(
+                    f"""
+                    <div class="cs-signin-footnote">
+                        Verified <strong>@{allowed_domain}</strong> accounts can generate school dashboards
+                        and sync curriculum metrics.
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
         st.stop()
 
     user_email = str(getattr(st.user, "email", "") or "").strip().lower()
