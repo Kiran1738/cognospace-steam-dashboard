@@ -1289,11 +1289,22 @@ if not draft_id:
     draft_id = uuid.uuid4().hex[:12]
 draft_dir = _get_draft_dir(draft_id)
 
-# ── Signed-In Educator Status Bar ──
+# ── High-Contrast Signed-In Educator Status Bar ──
 if "auth" in st.secrets:
     u_col1, u_col2 = st.columns([5, 1])
     with u_col1:
-        st.caption(f"👤 Signed in as **{current_user['name']}** (`{current_user['email']}`)")
+        st.markdown(
+            f"""
+            <div style="display:inline-flex; align-items:center; gap:8px; padding:6px 14px;
+                        background:#f1f5f9; border:1px solid #cbd5e1; border-radius:999px;
+                        font-size:0.88rem; color:#0f172a; font-weight:500; margin-top:4px;">
+                <span style="width:8px; height:8px; border-radius:50%; background:#16a34a; display:inline-block;"></span>
+                <span>Signed in as <strong style="color:#1f3c68;">{current_user['name']}</strong></span>
+                <span style="color:#475569; font-family:monospace; font-size:0.83rem;">({current_user['email']})</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
     with u_col2:
         st.button("🚪 Sign Out", on_click=st.logout, use_container_width=True)
 
