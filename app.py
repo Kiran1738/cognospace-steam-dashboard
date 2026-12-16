@@ -18,6 +18,7 @@ import streamlit.components.v1 as components
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
+from PIL import Image
 from pypdf import PdfWriter
 
 from chart_builder import build_all_charts, icon_camera_outline, icon_gallery_outline, icon_observation
@@ -42,14 +43,53 @@ from image_utils import build_activity_gallery, path_to_data_uri
 ROOT = Path(__file__).resolve().parent
 DRAFT_ROOT = ROOT / ".draft_uploads"
 
+
+def _load_cognospace_favicon() -> Image.Image | str:
+    """
+    Loads a dedicated square favicon (logos/favicon.png) if present, or automatically
+    crops the square orange CognoSpace emblem from the left side of logos/company_logo.png
+    so it renders large and crisp in the browser tab.
+    """
+    for custom_icon in (
+        ROOT / "logos" / "favicon.png",
+        ROOT / "logos" / "cognospace_icon.png",
+        ROOT / "assets" / "favicon.png",
+    ):
+        if custom_icon.exists():
+            try:
+                return Image.open(custom_icon)
+            except Exception:
+                pass
+
+    logo_path = ROOT / "logos" / "company_logo.png"
+    if logo_path.exists():
+        try:
+            img = Image.open(logo_path).convert("RGBA")
+            w, h = img.size
+            # Crop the square emblem on the left side of the horizontal wordmark
+            emblem_box = img.crop((0, 0, min(w, int(h * 1.08)), h))
+            bbox = emblem_box.getbbox()
+            if bbox:
+                emblem_box = emblem_box.crop(bbox)
+            # Pad to a centered square so browsers don't distort the aspect ratio
+            ew, eh = emblem_box.size
+            side = max(ew, eh)
+            square_icon = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+            square_icon.paste(emblem_box, ((side - ew) // 2, (side - eh) // 2))
+            return square_icon.resize((64, 64), Image.Resampling.LANCZOS)
+        except Exception:
+            pass
+
+    return "🚀"
+
+
 st.set_page_config(
     page_title="CognoSpace | STEAM Delivery Dashboard Generator",
-    page_icon="🚀",
+    page_icon=_load_cognospace_favicon(),
     layout="wide",
 )
 
 
-@st.cache_data(show_spinner=False)
 @st.cache_data(show_spinner=False)
 def _build_login_hero_visual() -> str:
     """
@@ -203,6 +243,7 @@ def _build_login_hero_visual() -> str:
     </svg>"""
     b64_svg = base64.b64encode(svg_markup.encode("utf-8")).decode("ascii")
     return f'<img src="data:image/svg+xml;base64,{b64_svg}" alt="CognoSpace STEAM Dashboard" style="width:100%; height:100%; object-fit:cover; display:block;" />'
+
 
 def enforce_org_login() -> dict[str, str]:
     """
