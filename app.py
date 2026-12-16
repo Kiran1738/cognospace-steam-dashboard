@@ -499,6 +499,25 @@ current_user = enforce_org_login()
 st.markdown(
     """
     <style>
+    /* Interactive Account Popover Chip in Top Bar */
+    div[data-testid="stPopover"] > button {
+        background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%) !important;
+        color: #1f3c68 !important;
+        border: 1.5px solid #cbd5e1 !important;
+        border-radius: 999px !important;
+        padding: 0.42rem 1.1rem !important;
+        font-weight: 700 !important;
+        font-size: 0.86rem !important;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06) !important;
+        transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    }
+    div[data-testid="stPopover"] > button:hover {
+        background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%) !important;
+        color: #c2410c !important;
+        border-color: #f58220 !important;
+        box-shadow: 0 6px 16px rgba(245, 130, 32, 0.22) !important;
+        transform: translateY(-1px) !important;
+    }
     .main-header {
         background: linear-gradient(135deg, #1f3c68 0%, #2b4c7e 52%, #385e96 100%);
         padding: 1.25rem 2rem;
@@ -1420,24 +1439,49 @@ if not draft_id:
     draft_id = uuid.uuid4().hex[:12]
 draft_dir = _get_draft_dir(draft_id)
 
-# ── High-Contrast Signed-In Educator Status Bar ──
+# ── Interactive Educator Profile & Sign-Out Popover Bar ──
 if "auth" in st.secrets:
-    u_col1, u_col2 = st.columns([5, 1])
-    with u_col1:
-        st.markdown(
-            f"""
-            <div style="display:inline-flex; align-items:center; gap:8px; padding:6px 14px;
-                        background:#f1f5f9; border:1px solid #cbd5e1; border-radius:999px;
-                        font-size:0.88rem; color:#0f172a; font-weight:500; margin-top:4px;">
-                <span style="width:8px; height:8px; border-radius:50%; background:#16a34a; display:inline-block;"></span>
-                <span>Signed in as <strong style="color:#1f3c68;">{current_user['name']}</strong></span>
-                <span style="color:#475569; font-family:monospace; font-size:0.83rem;">({current_user['email']})</span>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with u_col2:
-        st.button("🚪 Sign Out", on_click=st.logout, use_container_width=True)
+    initials = "".join(part[0] for part in current_user["name"].split()[:2]).upper() or "CS"
+    first_name = current_user["name"].split()[0] if current_user["name"].split() else "Educator"
+    _, right_bar = st.columns([4.3, 1.7])
+    with right_bar:
+        with st.popover(f"🟢 {first_name}  ·  Account ▾", use_container_width=True):
+            st.markdown(
+                f"""
+                <div style="padding:4px 2px 10px 2px; border-bottom:1px solid #e2e8f0; margin-bottom:10px;">
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <div style="width:40px; height:40px; border-radius:50%;
+                                    background:linear-gradient(135deg, #1f3c68, #385e96);
+                                    color:#ff9a56; font-weight:800; font-size:0.95rem;
+                                    display:flex; align-items:center; justify-content:center;
+                                    border:2px solid #f58220; flex-shrink:0;">
+                            {initials}
+                        </div>
+                        <div style="overflow:hidden;">
+                            <div style="font-weight:700; color:#0f172a; font-size:0.92rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                                {current_user['name']}
+                            </div>
+                            <div style="color:#475569; font-size:0.78rem; font-family:monospace;">
+                                {current_user['email']}
+                            </div>
+                        </div>
+                    </div>
+                    <div style="margin-top:8px; display:inline-block; background:#ecfdf5; color:#15803d;
+                                border:1px solid #bbf7d0; border-radius:999px; padding:2px 10px;
+                                font-size:0.72rem; font-weight:700;">
+                        ✓ Authorized CognoSpace Educator
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            st.button(
+                "Sign Out of Portal",
+                icon=":material/logout:",
+                on_click=st.logout,
+                type="primary",
+                use_container_width=True,
+            )
 
 # ── Top Official Header (Unified Single-Banner Design) ──
 company_logo_file = ROOT / "logos" / "company_logo.png"
