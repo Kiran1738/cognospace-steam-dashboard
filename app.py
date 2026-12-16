@@ -12,6 +12,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
@@ -1094,6 +1095,145 @@ def validate_academic_year_match(
 
 
 @st.cache_data(show_spinner=False)
+def prepare_live_workbook_datasets(excel_bytes: bytes) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Parses the uploaded Excel workbook into two clean, filter-ready DataFrames
+    for the Live Interactive Analytics tab:
+      1. sessions_df: all valid Feedback rows with parsed Date, Grade, Section,
+         Conducted status (1/0), Students count, Module, Sub Module, Activity Performed.
+      2. curriculum_df: all planned lessons from Grade tabs (I–X / PRE-K) with
+         per-section Done-DD/MM/YYYY completion dates.
+    """
+    xl = pd.ExcelFile(io.BytesIO(excel_bytes))
+    resolved_fb = find_feedback_sheet_name(xl, "Feedback")
+
+    sessions_rows: list[dict[str, Any]] = []
+    if resolved_fb is not None:
+        df_fb = pd.read_excel(xl, sheet_name=resolved_fb)
+        df_fb.columns = [str(c).strip() for c in df_fb.columns]
+
+        date_col = next((c for c in df_fb.columns if c.lower() == "date"), None)
+        class_col = next((c for c in df_fb.columns if c.lower() in ("class", "grade")), None)
+        sec_col = next((c for c in df_fb.columns if c.lower() == "section"), None)
+        cond_col = next((c for c in df_fb.columns if "conducted" in c.lower()), None)
+        stu_col = next((c for c in df_fb.columns if "student" in c.lower()), None)
+        mod_col = next((c for c in df_fb.columns if c.lower() == "module"), None)
+        sub_col = next((c for c in df_fb.columns if c.lower().replace("-", " ") in ("sub module", "sub domain", "subdomain")), None)
+        act_col = next((c for c in df_fb.columns if "activity" in c.lower() or "topic" in c.lower()), None)
+
+        if date_col and class_col:
+            for _, r in df_fb.iterrows():
+                ts = parse_flexible_date(r.get(date_col))
+                if pd.isna(ts):
+                    continue
+                grade = normalize_grade_label(r.get(class_col))
+                if not grade:
+                    continue
+
+                raw_cond = r.get(cond_col) if cond_col else None
+                cond_val: int | None = None
+                if pd.notna(raw_cond):
+                    s_cond = str(raw_cond).strip().lower()
+                    if s_cond in ("1", "1.0", "yes", "y", "true", "1=yes"):
+                        cond_val = 1
+                    elif s_cond in ("0", "0.0", "no", "n", "false", "0=no"):
+                        cond_val = 0
+
+                if cond_val is None:
+                    continue
+
+                sec_val = str(r.get(sec_col, "")).strip() if sec_col and pd.notna(r.get(sec_col)) else "—"
+                if not sec_val or sec_val.lower() == "nan":
+                    sec_val = "—"
+
+                mod_val = str(r.get(mod_col, "")).strip() if mod_col and pd.notna(r.get(mod_col)) else ""
+                if mod_val.lower() == "nan":
+                    mod_val = ""
+                sub_val = str(r.get(sub_col, "")).strip() if sub_col and pd.notna(r.get(sub_col)) else ""
+                if sub_val.lower() == "nan":
+                    sub_val = ""
+                act_val = str(r.get(act_col, "")).strip() if act_col and pd.notna(r.get(act_col)) else ""
+                if act_val.lower() == "nan":
+                    act_val = ""
+
+                stu_num = 0
+                if stu_col and pd.notna(r.get(stu_col)):
+                    raw_stu = str(r.get(stu_col)).strip()
+                    if "/" in raw_stu:
+                        raw_stu = raw_stu.split("/")[0].strip()
+                    try:
+                        stu_num = int(float(raw_stu))
+                    except ValueError:
+                        stu_num = 0
+
+                sessions_rows.append({
+                    "Date": ts.date(),
+                    "Month": ts.strftime("%Y-%m"),
+                    "Month_Label": ts.strftime("%b %Y"),
+                    "Grade": grade,
+                    "Section": sec_val,
+                    "Conducted": cond_val,
+                    "Status": "Conducted" if cond_val == 1 else "No-Show",
+                    "Students": stu_num,
+                    "Module": mod_val or "Unspecified",
+                    "Sub_Module": sub_val,
+                    "Activity": act_val,
+                    "Activity_Key": act_val.lower(),
+                })
+
+    sessions_df = pd.DataFrame(sessions_rows)
+
+    curriculum_rows: list[dict[str, Any]] = []
+    for raw_name in xl.sheet_names:
+        if resolved_fb and str(raw_name) == resolved_fb:
+            continue
+        grade = normalize_grade_label(raw_name)
+        if not grade:
+            continue
+        raw_df = pd.read_excel(xl, sheet_name=raw_name, header=None)
+        if len(raw_df) <= 2:
+            continue
+
+        sec_headers: dict[int, str] = {}
+        for c_idx in range(3, len(raw_df.columns)):
+            h_val = raw_df.iloc[1, c_idx]
+            sec_headers[c_idx] = str(h_val).strip() if pd.notna(h_val) and str(h_val).strip() else f"Sec {c_idx - 2}"
+
+        body = raw_df.iloc[2:].copy()
+        body.iloc[:, 0] = body.iloc[:, 0].ffill()
+        body.iloc[:, 1] = body.iloc[:, 1].ffill()
+
+        for _, r in body.iterrows():
+            mod_s = str(r.iloc[0]).strip() if pd.notna(r.iloc[0]) else ""
+            sub_s = str(r.iloc[1]).strip() if len(r) > 1 and pd.notna(r.iloc[1]) else ""
+            les_s = str(r.iloc[2]).strip() if len(r) > 2 and pd.notna(r.iloc[2]) else ""
+            if not sub_s and not les_s:
+                continue
+
+            sec_dates: dict[str, datetime.date] = {}
+            for c_idx, sec_name in sec_headers.items():
+                cell_v = r.iloc[c_idx] if c_idx < len(r) else None
+                if pd.notna(cell_v):
+                    m = DONE_PATTERN.search(str(cell_v).strip())
+                    if m:
+                        dt_parsed = parse_flexible_date(m.group(1).strip())
+                        if pd.notna(dt_parsed):
+                            sec_dates[sec_name] = dt_parsed.date()
+
+            curriculum_rows.append({
+                "Grade": grade,
+                "Module": mod_s or "Unspecified",
+                "Sub_Module": sub_s,
+                "Lesson_Plan": les_s or sub_s,
+                "Section_Dates": sec_dates,
+                "Earliest_Done": min(sec_dates.values()) if sec_dates else None,
+            })
+
+    curriculum_df = pd.DataFrame(curriculum_rows)
+    return sessions_df, curriculum_df
+
+
+@st.cache_data(show_spinner=False)
 def build_sample_excel_bytes() -> bytes:
     """Generates and caches a clean sample Excel template with strict DD/MM/YYYY date validation."""
     buf = io.BytesIO()
@@ -1529,8 +1669,9 @@ st.markdown(
 )
 
 # ── Main Navigation Tabs ──
-tab_generate, tab_advisor, tab_guide, tab_about = st.tabs([
+tab_generate, tab_live, tab_advisor, tab_guide, tab_about = st.tabs([
     "📊 Generate Monthly Report",
+    "📈 Live Interactive Analytics",
     "🎯 Activity Execution Advisor",
     "📖 Educator Guide & Sample Template",
     "🏢 About CognoSpace",
@@ -2229,7 +2370,356 @@ with tab_generate:
         )
 
 # ══════════════════════════════════════════════════════════════
-# TAB 2: ACTIVITY EXECUTION ADVISOR (CROSS-SCHOOL INTELLIGENCE)
+# TAB 2: LIVE INTERACTIVE ANALYTICS (FILTERABLE KPIs & CHARTS)
+# ══════════════════════════════════════════════════════════════
+with tab_live:
+    st.subheader("📈 Live Interactive STEAM Analytics")
+    st.markdown(
+        """
+        <div class="info-card">
+        <strong>Explore Your Uploaded Workbook in Real Time!</strong> Filter by Date Window, Grade, Section, or STEAM Module
+        below—every KPI card and chart updates instantaneously from your uploaded Excel file.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if excel_bytes_val is None:
+        st.info(
+            "📤 **No Excel File Uploaded Yet:** Upload your `school_feedback.xlsx` file on the "
+            "**📊 Generate Monthly Report** tab (Step 2) to unlock live interactive charts and filters here."
+        )
+    else:
+        try:
+            live_sess_df, live_curr_df = prepare_live_workbook_datasets(excel_bytes_val)
+        except Exception as live_err:
+            live_sess_df, live_curr_df = pd.DataFrame(), pd.DataFrame()
+            st.error(f"❌ Could not parse workbook for live analytics: {live_err}")
+
+        if live_sess_df.empty and live_curr_df.empty:
+            st.warning("⚠️ No valid session or curriculum rows were found in the uploaded Excel file.")
+        else:
+            # ── Interactive Filter Control Panel ──
+            all_grades = sorted(
+                set(
+                    (live_sess_df["Grade"].unique().tolist() if not live_sess_df.empty else [])
+                    + (live_curr_df["Grade"].unique().tolist() if not live_curr_df.empty else [])
+                ),
+                key=lambda g: ROMAN_GRADES.index(g) if g in ROMAN_GRADES else 99,
+            )
+            all_sections = sorted(
+                [s for s in live_sess_df["Section"].unique().tolist() if s != "—"]
+                if not live_sess_df.empty
+                else []
+            )
+            all_modules = sorted(
+                set(
+                    (live_sess_df["Module"].unique().tolist() if not live_sess_df.empty else [])
+                    + (live_curr_df["Module"].unique().tolist() if not live_curr_df.empty else [])
+                )
+            )
+
+            min_dt = live_sess_df["Date"].min() if not live_sess_df.empty else date_from
+            max_dt = live_sess_df["Date"].max() if not live_sess_df.empty else date_to
+            if min_dt > max_dt:
+                min_dt, max_dt = max_dt, min_dt
+
+            with st.container(border=True):
+                st.markdown("##### 🎛️ Interactive Dashboard Filters")
+                f_c1, f_c2, f_c3, f_c4 = st.columns([1.4, 1.1, 1.0, 1.3])
+                with f_c1:
+                    live_date_range = st.date_input(
+                        "Date Window",
+                        value=(min_dt, max_dt),
+                        min_value=min_dt,
+                        max_value=max_dt,
+                        format="DD/MM/YYYY",
+                        key=f"live_dates_{draft_id}",
+                        help="Select any start and end date (single month, quarter, or full academic year).",
+                    )
+                with f_c2:
+                    sel_grades = st.multiselect(
+                        "Grades",
+                        options=all_grades,
+                        default=all_grades,
+                        key=f"live_grades_{draft_id}",
+                    )
+                with f_c3:
+                    sel_sections = st.multiselect(
+                        "Sections",
+                        options=all_sections,
+                        default=all_sections,
+                        key=f"live_secs_{draft_id}",
+                    )
+                with f_c4:
+                    sel_modules = st.multiselect(
+                        "STEAM Modules",
+                        options=all_modules,
+                        default=all_modules,
+                        key=f"live_mods_{draft_id}",
+                    )
+
+            if isinstance(live_date_range, (tuple, list)) and len(live_date_range) == 2:
+                filt_start, filt_end = live_date_range[0], live_date_range[1]
+            elif isinstance(live_date_range, (tuple, list)) and len(live_date_range) == 1:
+                filt_start = filt_end = live_date_range[0]
+            else:
+                filt_start = filt_end = live_date_range
+
+            active_grades = sel_grades if sel_grades else all_grades
+            active_modules = sel_modules if sel_modules else all_modules
+
+            # ── Apply Filters to Sessions & Curriculum DataFrames ──
+            filt_sess = live_sess_df.copy()
+            if not filt_sess.empty:
+                filt_sess = filt_sess[
+                    (filt_sess["Date"] >= filt_start)
+                    & (filt_sess["Date"] <= filt_end)
+                    & (filt_sess["Grade"].isin(active_grades))
+                    & (filt_sess["Module"].isin(active_modules))
+                ]
+                if all_sections and sel_sections:
+                    filt_sess = filt_sess[filt_sess["Section"].isin(sel_sections + ["—"])]
+
+            filt_curr = live_curr_df.copy()
+            if not filt_curr.empty:
+                filt_curr = filt_curr[
+                    (filt_curr["Grade"].isin(active_grades))
+                    & (filt_curr["Module"].isin(active_modules))
+                ]
+
+            # ── Compute Live KPIs Matching Official Report Logic ──
+            conducted_df = filt_sess[filt_sess["Conducted"] == 1] if not filt_sess.empty else pd.DataFrame()
+            noshow_df = filt_sess[filt_sess["Conducted"] == 0] if not filt_sess.empty else pd.DataFrame()
+
+            live_grades_cov = conducted_df["Grade"].nunique() if not conducted_df.empty else 0
+            valid_act_df = (
+                conducted_df[(conducted_df["Sub_Module"] != "") & (conducted_df["Activity"] != "")]
+                if not conducted_df.empty
+                else pd.DataFrame()
+            )
+            live_unique_acts = (
+                len(valid_act_df.drop_duplicates(subset=["Grade", "Activity_Key"]))
+                if not valid_act_df.empty
+                else 0
+            )
+            live_sessions_cnt = len(conducted_df)
+            live_noshows_cnt = len(noshow_df)
+
+            total_planned_lessons = len(filt_curr) if not filt_curr.empty else 0
+            completed_lessons_cnt = 0
+            if not filt_curr.empty:
+                for _, crow in filt_curr.iterrows():
+                    sec_map: dict[str, datetime.date] = crow["Section_Dates"]
+                    if sel_sections:
+                        matching_dates = [d for s, d in sec_map.items() if s in sel_sections and filt_start <= d <= filt_end]
+                    else:
+                        matching_dates = [d for d in sec_map.values() if filt_start <= d <= filt_end]
+                    if matching_dates:
+                        completed_lessons_cnt += 1
+
+            live_completion_pct = round((completed_lessons_cnt / total_planned_lessons) * 100) if total_planned_lessons > 0 else 0
+            total_students_reached = int(conducted_df["Students"].sum()) if not conducted_df.empty else 0
+
+            lk1, lk2, lk3, lk4, lk5, lk6 = st.columns(6)
+            lk1.metric(
+                "Active Grades",
+                live_grades_cov,
+                help="Distinct grades with at least one conducted session in the filtered window.",
+            )
+            lk2.metric(
+                "Unique Activities",
+                live_unique_acts,
+                help="Unique (Grade, Activity) pairs conducted with a filled Sub Module in the filtered window.",
+            )
+            lk3.metric(
+                "Conducted Sessions",
+                live_sessions_cnt,
+                help="Total conducted class rows (Class Conducted = 1) matching your filters.",
+            )
+            lk4.metric(
+                "Scheduled No-Shows",
+                live_noshows_cnt,
+                help="Total cancelled/holiday scheduled class rows (Class Conducted = 0) matching your filters.",
+            )
+            lk5.metric(
+                "Completion Rate",
+                f"{live_completion_pct}%",
+                delta=f"{completed_lessons_cnt}/{total_planned_lessons} lessons",
+                delta_color="off",
+                help="Filtered curriculum lessons with Done dates inside the selected date window ÷ Filtered planned lessons.",
+            )
+            lk6.metric(
+                "Student Participations",
+                f"{total_students_reached:,}" if total_students_reached > 0 else "—",
+                help="Sum of student attendance recorded across filtered conducted sessions.",
+            )
+
+            st.divider()
+
+            # ── Row 1 of Interactive Charts: Activities Per Grade & Session Trend ──
+            ch_col1, ch_col2 = st.columns(2)
+
+            with ch_col1:
+                st.markdown("##### 📊 Activities Conducted vs. Planned Per Grade")
+                grade_chart_rows: list[dict[str, Any]] = []
+                for g in active_grades:
+                    act_cnt = (
+                        len(valid_act_df[valid_act_df["Grade"] == g].drop_duplicates(subset=["Activity_Key"]))
+                        if not valid_act_df.empty
+                        else 0
+                    )
+                    plan_cnt = len(filt_curr[filt_curr["Grade"] == g]) if not filt_curr.empty else 0
+                    grade_chart_rows.append({"Grade": g, "Metric": "Activities Conducted", "Count": act_cnt})
+                    grade_chart_rows.append({"Grade": g, "Metric": "Planned Curriculum", "Count": plan_cnt})
+
+                df_gchart = pd.DataFrame(grade_chart_rows)
+                if not df_gchart.empty:
+                    bar_grade = (
+                        alt.Chart(df_gchart)
+                        .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+                        .encode(
+                            x=alt.X("Grade:N", sort=active_grades, title="Grade"),
+                            y=alt.Y("Count:Q", title="Activities / Lessons"),
+                            xOffset="Metric:N",
+                            color=alt.Color(
+                                "Metric:N",
+                                scale=alt.Scale(
+                                    domain=["Activities Conducted", "Planned Curriculum"],
+                                    range=["#f58220", "#1f3c68"],
+                                ),
+                                legend=alt.Legend(orient="top", title=None),
+                            ),
+                            tooltip=["Grade:N", "Metric:N", "Count:Q"],
+                        )
+                        .properties(height=320)
+                    )
+                    st.altair_chart(bar_grade, use_container_width=True)
+                else:
+                    st.caption("No grade data available for the selected filters.")
+
+            with ch_col2:
+                st.markdown("##### 📈 Monthly & Cumulative Session Completion Trend")
+                if not conducted_df.empty:
+                    trend_df = (
+                        conducted_df.groupby(["Month", "Month_Label"], as_index=False)
+                        .size()
+                        .rename(columns={"size": "Monthly Sessions"})
+                        .sort_values("Month")
+                    )
+                    trend_df["Cumulative Sessions"] = trend_df["Monthly Sessions"].cumsum()
+                    trend_long = trend_df.melt(
+                        id_vars=["Month", "Month_Label"],
+                        value_vars=["Monthly Sessions", "Cumulative Sessions"],
+                        var_name="Series",
+                        value_name="Sessions",
+                    )
+                    month_order = trend_df["Month_Label"].tolist()
+                    line_trend = (
+                        alt.Chart(trend_long)
+                        .mark_line(point=alt.OverlayMarkDef(size=70), strokeWidth=3)
+                        .encode(
+                            x=alt.X("Month_Label:N", sort=month_order, title="Month"),
+                            y=alt.Y("Sessions:Q", title="Sessions Delivered"),
+                            color=alt.Color(
+                                "Series:N",
+                                scale=alt.Scale(
+                                    domain=["Monthly Sessions", "Cumulative Sessions"],
+                                    range=["#f58220", "#1f3c68"],
+                                ),
+                                legend=alt.Legend(orient="top", title=None),
+                            ),
+                            tooltip=["Month_Label:N", "Series:N", "Sessions:Q"],
+                        )
+                        .properties(height=320)
+                    )
+                    st.altair_chart(line_trend, use_container_width=True)
+                else:
+                    st.caption("Zero conducted sessions in the selected filter range.")
+
+            # ── Row 2 of Interactive Charts: Sub-Module Donut & Module Stacked Bar ──
+            ch_col3, ch_col4 = st.columns(2)
+
+            with ch_col3:
+                st.markdown("##### 🍩 Sub-Module Distribution (Unique Activities)")
+                if not valid_act_df.empty:
+                    dedup_sub = valid_act_df.drop_duplicates(subset=["Grade", "Activity_Key"])
+                    sub_counts = (
+                        dedup_sub.groupby("Sub_Module", as_index=False)
+                        .size()
+                        .rename(columns={"size": "Activities"})
+                        .sort_values("Activities", ascending=False)
+                    )
+                    donut_chart = (
+                        alt.Chart(sub_counts)
+                        .mark_arc(innerRadius=58, outerRadius=115, padAngle=0.02)
+                        .encode(
+                            theta=alt.Theta("Activities:Q"),
+                            color=alt.Color(
+                                "Sub_Module:N",
+                                title="Sub Module",
+                                scale=alt.Scale(
+                                    range=["#1f3c68", "#f58220", "#2b6cb0", "#38bdf8", "#10b981", "#8b5cf6", "#ec4899", "#64748b"]
+                                ),
+                            ),
+                            tooltip=["Sub_Module:N", "Activities:Q"],
+                        )
+                        .properties(height=320)
+                    )
+                    st.altair_chart(donut_chart, use_container_width=True)
+                else:
+                    st.caption("No sub-module activity data for the selected filters.")
+
+            with ch_col4:
+                st.markdown("##### 🧱 STEAM Module Mix Across Grades")
+                if not valid_act_df.empty:
+                    dedup_mod = valid_act_df.drop_duplicates(subset=["Grade", "Activity_Key"])
+                    mod_grade_df = (
+                        dedup_mod.groupby(["Grade", "Module"], as_index=False)
+                        .size()
+                        .rename(columns={"size": "Activities"})
+                    )
+                    stacked_mod = (
+                        alt.Chart(mod_grade_df)
+                        .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+                        .encode(
+                            x=alt.X("Grade:N", sort=active_grades, title="Grade"),
+                            y=alt.Y("Activities:Q", title="Unique Activities"),
+                            color=alt.Color(
+                                "Module:N",
+                                scale=alt.Scale(
+                                    range=["#1f3c68", "#f58220", "#0284c7", "#16a34a", "#7c3aed"]
+                                ),
+                                legend=alt.Legend(orient="top", title=None),
+                            ),
+                            tooltip=["Grade:N", "Module:N", "Activities:Q"],
+                        )
+                        .properties(height=320)
+                    )
+                    st.altair_chart(stacked_mod, use_container_width=True)
+                else:
+                    st.caption("No module distribution data for the selected filters.")
+
+            # ── Interactive Session Drill-Down Table & CSV Download ──
+            with st.expander(f"📋 View & Export Filtered Session Records ({len(filt_sess)} rows)", expanded=False):
+                if not filt_sess.empty:
+                    display_cols = ["Date", "Grade", "Section", "Status", "Students", "Module", "Sub_Module", "Activity"]
+                    st.dataframe(
+                        filt_sess[display_cols].sort_values(["Date", "Grade", "Section"], ascending=[False, True, True]),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                    st.download_button(
+                        label="📥 Download Filtered Data (.csv)",
+                        data=filt_sess[display_cols].to_csv(index=False).encode("utf-8"),
+                        file_name="filtered_steam_analytics.csv",
+                        mime="text/csv",
+                    )
+                else:
+                    st.caption("No session rows match the active filters.")
+
+# ══════════════════════════════════════════════════════════════
+# TAB 3: ACTIVITY EXECUTION ADVISOR (CROSS-SCHOOL INTELLIGENCE)
 # ══════════════════════════════════════════════════════════════
 with tab_advisor:
     st.subheader("🎯 Activity Execution Advisor & Cross-School Intelligence")
@@ -2507,7 +2997,7 @@ with tab_advisor:
                         st.info("No curriculum tab rows synced yet for this school and academic year.")
 
 # ══════════════════════════════════════════════════════════════
-# TAB 3: EDUCATOR GUIDE & SAMPLE TEMPLATE
+# TAB 4: EDUCATOR GUIDE & SAMPLE TEMPLATE
 # ══════════════════════════════════════════════════════════════
 with tab_guide:
     st.subheader("How to Generate Your Monthly STEAM Report (No Coding Needed)")
@@ -2537,7 +3027,7 @@ with tab_guide:
 
         ### 3. Preview, Verify & Download
 - Click **Generate & Preview Monthly Report**, inspect the Portal Intelligence and full-page preview on screen, tick the verification checkbox, and click **Download Official PDF Report**.
-- Use the **🎯 Activity Execution Advisor** tab anytime before class to view cross-school execution tips and pending curriculum priorities.
+- Use the **📈 Live Interactive Analytics** tab to filter by date range, grade, section, or module in real time, and the **🎯 Activity Execution Advisor** tab anytime before class to view cross-school execution tips.
         """
     )
 
@@ -2551,7 +3041,7 @@ with tab_guide:
     )
 
 # ══════════════════════════════════════════════════════════════
-# TAB 4: ABOUT COGNOSPACE
+# TAB 5: ABOUT COGNOSPACE
 # ══════════════════════════════════════════════════════════════
 with tab_about:
     st.subheader("About CognoSpace Experiential Learning")
