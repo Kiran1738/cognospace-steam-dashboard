@@ -50,11 +50,12 @@ st.set_page_config(
 
 
 @st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False)
 def _build_login_hero_visual() -> str:
     """
     Returns a cached <img> tag using assets/login_hero.(png|jpg|webp) if present,
-    otherwise encodes a SpaceStation / STEAM orbital SVG as a base64 data URI so
-    Streamlit's HTML sanitizer never strips any SVG elements.
+    otherwise renders a crisp, realistic preview of the CognoSpace Excel-to-STEAM
+    Executive Dashboard workflow.
     """
     for candidate in (
         ROOT / "assets" / "login_hero.png",
@@ -64,71 +65,144 @@ def _build_login_hero_visual() -> str:
     ):
         if candidate.exists():
             uri = path_to_data_uri(candidate)
-            return f'<img src="{uri}" alt="CognoSpace STEAM Station" style="width:100%; height:100%; object-fit:cover; display:block;" />'
+            return f'<img src="{uri}" alt="CognoSpace STEAM Dashboard" style="width:100%; height:100%; object-fit:cover; display:block;" />'
 
     svg_markup = """<svg viewBox="0 0 640 270" width="640" height="270" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <radialGradient id="earthGlow" cx="50%" cy="115%" r="85%">
-          <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.6"/>
-          <stop offset="45%" stop-color="#1d4ed8" stop-opacity="0.3"/>
-          <stop offset="100%" stop-color="#090d16" stop-opacity="0"/>
-        </radialGradient>
-        <radialGradient id="sunBurst" cx="16%" cy="46%" r="40%">
-          <stop offset="0%" stop-color="#fffbeb" stop-opacity="0.95"/>
-          <stop offset="28%" stop-color="#f59e0b" stop-opacity="0.48"/>
-          <stop offset="100%" stop-color="#090d16" stop-opacity="0"/>
-        </radialGradient>
-        <linearGradient id="hullGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#f8fafc"/>
-          <stop offset="55%" stop-color="#cbd5e1"/>
-          <stop offset="100%" stop-color="#64748b"/>
+        <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#0f172a"/>
+          <stop offset="55%" stop-color="#172554"/>
+          <stop offset="100%" stop-color="#0b1120"/>
         </linearGradient>
-        <linearGradient id="solarPanel" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#1e3a8a"/>
-          <stop offset="50%" stop-color="#2563eb"/>
-          <stop offset="100%" stop-color="#0f172a"/>
+        <radialGradient id="amberSpot" cx="72%" cy="35%" r="55%">
+          <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.28"/>
+          <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="barOrange" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#fb923c"/>
+          <stop offset="100%" stop-color="#ea580c"/>
+        </linearGradient>
+        <linearGradient id="barBlue" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#60a5fa"/>
+          <stop offset="100%" stop-color="#2563eb"/>
         </linearGradient>
       </defs>
-      <rect width="640" height="270" fill="#090e1a"/>
-      <rect width="640" height="270" fill="url(#earthGlow)"/>
-      <rect width="640" height="270" fill="url(#sunBurst)"/>
-      <g fill="#ffffff" opacity="0.8">
-        <circle cx="62" cy="36" r="1.2"/><circle cx="145" cy="24" r="1.6"/><circle cx="240" cy="42" r="1.1"/>
-        <circle cx="385" cy="28" r="1.5"/><circle cx="490" cy="45" r="1.2"/><circle cx="575" cy="32" r="1.7"/>
-        <circle cx="95" cy="84" r="1.1"/><circle cx="520" cy="78" r="1.3"/><circle cx="605" cy="105" r="1.1"/>
+
+      <!-- Background -->
+      <rect width="640" height="270" fill="url(#bgGrad)"/>
+      <rect width="640" height="270" fill="url(#amberSpot)"/>
+
+      <!-- Subtle Grid Pattern -->
+      <g stroke="#334155" stroke-width="0.6" opacity="0.35">
+        <line x1="0" y1="54" x2="640" y2="54"/><line x1="0" y1="108" x2="640" y2="108"/>
+        <line x1="0" y1="162" x2="640" y2="162"/><line x1="0" y1="216" x2="640" y2="216"/>
+        <line x1="128" y1="0" x2="128" y2="270"/><line x1="256" y1="0" x2="256" y2="270"/>
+        <line x1="384" y1="0" x2="384" y2="270"/><line x1="512" y1="0" x2="512" y2="270"/>
       </g>
-      <path d="M -40 235 Q 320 155 680 235 L 680 270 L -40 270 Z" fill="#0c192e"/>
-      <path d="M -40 235 Q 320 155 680 235" fill="none" stroke="#60a5fa" stroke-width="2.4" opacity="0.85"/>
-      <g fill="#fbbf24" opacity="0.75">
-        <circle cx="180" cy="236" r="1.6"/><circle cx="215" cy="228" r="1.9"/><circle cx="265" cy="221" r="1.5"/>
-        <circle cx="310" cy="218" r="2.1"/><circle cx="348" cy="222" r="1.7"/><circle cx="402" cy="229" r="1.8"/>
-        <circle cx="455" cy="238" r="1.5"/><circle cx="290" cy="242" r="1.4"/><circle cx="375" cy="244" r="1.6"/>
+
+      <!-- LEFT CARD: School Excel Feedback Tracker -->
+      <g transform="translate(26, 36)">
+        <rect width="196" height="198" rx="12" fill="#1e293b" stroke="#475569" stroke-width="1.2"/>
+        <!-- Excel Green Header Bar -->
+        <rect width="196" height="32" rx="12" fill="#15803d"/>
+        <rect y="18" width="196" height="14" fill="#15803d"/>
+        <circle cx="18" cy="16" r="4" fill="#bbf7d0"/>
+        <text x="30" y="20" fill="#ffffff" font-family="sans-serif" font-size="10.5" font-weight="700">school_feedback.xlsx</text>
+
+        <!-- Simulated Verified Sheet Rows -->
+        <g font-family="sans-serif" font-size="8.5">
+          <rect x="12" y="44" width="172" height="22" rx="4" fill="#0f172a"/>
+          <text x="20" y="58" fill="#94a3b8">Grade III · Robotics</text>
+          <rect x="134" y="48" width="42" height="14" rx="7" fill="#166534"/>
+          <text x="142" y="58" fill="#86efac" font-weight="700">Done ✓</text>
+
+          <rect x="12" y="72" width="172" height="22" rx="4" fill="#0f172a"/>
+          <text x="20" y="86" fill="#94a3b8">Grade V · Science</text>
+          <rect x="134" y="76" width="42" height="14" rx="7" fill="#166534"/>
+          <text x="142" y="86" fill="#86efac" font-weight="700">Done ✓</text>
+
+          <rect x="12" y="100" width="172" height="22" rx="4" fill="#0f172a"/>
+          <text x="20" y="114" fill="#94a3b8">Grade VII · AI &amp; IoT</text>
+          <rect x="134" y="104" width="42" height="14" rx="7" fill="#166534"/>
+          <text x="142" y="114" fill="#86efac" font-weight="700">Done ✓</text>
+
+          <rect x="12" y="128" width="172" height="22" rx="4" fill="#0f172a"/>
+          <text x="20" y="142" fill="#94a3b8">Grade IX · Drones</text>
+          <rect x="134" y="132" width="42" height="14" rx="7" fill="#166534"/>
+          <text x="142" y="142" fill="#86efac" font-weight="700">Done ✓</text>
+        </g>
+
+        <!-- Bottom Status Pill -->
+        <rect x="12" y="162" width="172" height="22" rx="6" fill="#1e3a8a" stroke="#3b82f6" stroke-width="0.8"/>
+        <text x="28" y="176" fill="#dbeafe" font-family="sans-serif" font-size="8.5" font-weight="600">All 7 Grades Validated</text>
       </g>
-      <g stroke="#93c5fd" stroke-width="0.9">
-        <rect x="88" y="42" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
-        <rect x="140" y="42" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
-        <rect x="88" y="138" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
-        <rect x="140" y="138" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
-        <rect x="456" y="42" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
-        <rect x="508" y="42" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
-        <rect x="456" y="138" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
-        <rect x="508" y="138" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
+
+      <!-- CENTER CONNECTOR: Automated Pipeline Arrow -->
+      <g transform="translate(232, 114)">
+        <circle cx="22" cy="21" r="19" fill="#f59e0b" opacity="0.2"/>
+        <circle cx="22" cy="21" r="14" fill="#f59e0b"/>
+        <path d="M 17 21 L 27 21 M 23 16 L 28 21 L 23 26" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
       </g>
-      <rect x="82" y="122" width="476" height="8" rx="3" fill="#94a3b8"/>
-      <rect x="206" y="106" width="228" height="40" rx="12" fill="url(#hullGrad)" stroke="#475569" stroke-width="1.2"/>
-      <rect x="292" y="76" width="56" height="102" rx="10" fill="url(#hullGrad)" stroke="#475569" stroke-width="1.2"/>
-      <circle cx="320" cy="126" r="22" fill="#1e293b" stroke="#f59e0b" stroke-width="2.5"/>
-      <circle cx="320" cy="126" r="13" fill="#38bdf8" opacity="0.9"/>
-      <rect x="232" y="120" width="14" height="8" rx="2" fill="#fbbf24"/>
-      <rect x="256" y="120" width="14" height="8" rx="2" fill="#fbbf24"/>
-      <rect x="370" y="120" width="14" height="8" rx="2" fill="#fbbf24"/>
-      <rect x="394" y="120" width="14" height="8" rx="2" fill="#fbbf24"/>
-      <rect x="307" y="54" width="26" height="22" rx="4" fill="#cbd5e1"/>
-      <path d="M 304 54 Q 320 40 336 54" fill="none" stroke="#f59e0b" stroke-width="2.4"/>
+
+      <!-- RIGHT CARD: Executive A3 STEAM Dashboard Preview -->
+      <g transform="translate(286, 24)">
+        <rect width="328" height="222" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+        <!-- CognoSpace Navy Banner -->
+        <rect width="328" height="34" rx="12" fill="#1f3c68"/>
+        <rect y="20" width="328" height="14" fill="#1f3c68"/>
+        <rect y="32" width="328" height="3" fill="#f58220"/>
+        <text x="14" y="21" fill="#ffffff" font-family="sans-serif" font-size="10.5" font-weight="700">STEAM Delivery Executive Dashboard</text>
+        <rect x="256" y="9" width="58" height="16" rx="8" fill="#f58220"/>
+        <text x="267" y="20" fill="#ffffff" font-family="sans-serif" font-size="8" font-weight="700">A3 PDF</text>
+
+        <!-- 3 Mini KPI Cards -->
+        <g transform="translate(14, 44)" font-family="sans-serif">
+          <rect width="94" height="42" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
+          <text x="10" y="16" fill="#64748b" font-size="7.5" font-weight="600">SESSIONS</text>
+          <text x="10" y="33" fill="#1f3c68" font-size="14" font-weight="800">142</text>
+
+          <rect x="103" width="94" height="42" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
+          <text x="113" y="16" fill="#64748b" font-size="7.5" font-weight="600">ACTIVITIES</text>
+          <text x="113" y="33" fill="#f58220" font-size="14" font-weight="800">26</text>
+
+          <rect x="206" width="94" height="42" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
+          <text x="216" y="16" fill="#64748b" font-size="7.5" font-weight="600">COMPLETION</text>
+          <text x="216" y="33" fill="#16a34a" font-size="14" font-weight="800">94%</text>
+        </g>
+
+        <!-- Left Chart Box: Grade-Wise Activities Bar Chart -->
+        <g transform="translate(14, 96)">
+          <rect width="184" height="112" rx="7" fill="#f8fafc" stroke="#e2e8f0"/>
+          <text x="10" y="16" fill="#1f3c68" font-family="sans-serif" font-size="8.5" font-weight="700">Activities Per Grade (III–IX)</text>
+          <!-- Bars -->
+          <rect x="16" y="64" width="12" height="34" rx="2" fill="url(#barBlue)"/>
+          <rect x="30" y="52" width="12" height="46" rx="2" fill="url(#barOrange)"/>
+
+          <rect x="52" y="56" width="12" height="42" rx="2" fill="url(#barBlue)"/>
+          <rect x="66" y="42" width="12" height="56" rx="2" fill="url(#barOrange)"/>
+
+          <rect x="88" y="60" width="12" height="38" rx="2" fill="url(#barBlue)"/>
+          <rect x="102" y="46" width="12" height="52" rx="2" fill="url(#barOrange)"/>
+
+          <rect x="124" y="50" width="12" height="48" rx="2" fill="url(#barBlue)"/>
+          <rect x="138" y="34" width="12" height="64" rx="2" fill="url(#barOrange)"/>
+
+          <line x1="12" y1="98" x2="172" y2="98" stroke="#cbd5e1" stroke-width="1"/>
+        </g>
+
+        <!-- Right Chart Box: Module Distribution Donut -->
+        <g transform="translate(206, 96)">
+          <rect width="108" height="112" rx="7" fill="#f8fafc" stroke="#e2e8f0"/>
+          <text x="10" y="16" fill="#1f3c68" font-family="sans-serif" font-size="8.5" font-weight="700">STEAM Mix</text>
+          <circle cx="54" cy="64" r="26" fill="none" stroke="#1f3c68" stroke-width="11" stroke-dasharray="65 165"/>
+          <circle cx="54" cy="64" r="26" fill="none" stroke="#f58220" stroke-width="11" stroke-dasharray="52 165" stroke-dashoffset="-65"/>
+          <circle cx="54" cy="64" r="26" fill="none" stroke="#38bdf8" stroke-width="11" stroke-dasharray="48 165" stroke-dashoffset="-117"/>
+          <text x="41" y="67" fill="#1f3c68" font-family="sans-serif" font-size="9" font-weight="800">100%</text>
+        </g>
+      </g>
     </svg>"""
     b64_svg = base64.b64encode(svg_markup.encode("utf-8")).decode("ascii")
-    return f'<img src="data:image/svg+xml;base64,{b64_svg}" alt="CognoSpace STEAM Station" style="width:100%; height:100%; object-fit:cover; display:block;" />'
-
+    return f'<img src="data:image/svg+xml;base64,{b64_svg}" alt="CognoSpace STEAM Dashboard" style="width:100%; height:100%; object-fit:cover; display:block;" />'
 
 def enforce_org_login() -> dict[str, str]:
     """
