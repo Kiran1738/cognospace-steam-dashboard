@@ -2539,7 +2539,7 @@ with tab_live:
 
             st.divider()
 
-            # ── Row 1 of Interactive Charts (Altair v6 Schema-Safe Hover Pop-Outs) ──
+            # ── Row 1 of Interactive Charts (Vega-Lite v6 Safe Hover Pop-Outs) ──
             ch_col1, ch_col2 = st.columns(2)
 
             with ch_col1:
@@ -2558,16 +2558,20 @@ with tab_live:
                 df_gchart = pd.DataFrame(grade_chart_rows)
                 if not df_gchart.empty:
                     hover_bar = alt.selection_point(
-                        fields=["Grade", "Metric"],
                         on="pointerover",
-                        nearest=True,
+                        clear="pointerout",
                         empty=False,
                     )
                     bar_grade = (
                         alt.Chart(df_gchart)
-                        .mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5)
+                        .mark_bar(
+                            cornerRadiusTopLeft=5,
+                            cornerRadiusTopRight=5,
+                            stroke="#0f172a",
+                            cursor="pointer",
+                        )
                         .encode(
-                            x=alt.X("Grade:N", sort=active_grades, title="Grade"),
+                            x=alt.X("Grade:N", sort=active_grades, title="Grade", axis=alt.Axis(labelAngle=0)),
                             y=alt.Y("Count:Q", title="Activities / Lessons"),
                             xOffset="Metric:N",
                             color=alt.Color(
@@ -2578,10 +2582,8 @@ with tab_live:
                                 ),
                                 legend=alt.Legend(orient="top", title=None),
                             ),
-                            size=alt.condition(hover_bar, alt.value(26), alt.value(18)),
-                            opacity=alt.condition(hover_bar, alt.value(1.0), alt.value(0.78)),
-                            stroke=alt.condition(hover_bar, alt.value("#0f172a"), alt.value("transparent")),
-                            strokeWidth=alt.condition(hover_bar, alt.value(1.8), alt.value(0)),
+                            fillOpacity=alt.condition(hover_bar, alt.value(1.0), alt.value(0.78)),
+                            strokeWidth=alt.condition(hover_bar, alt.value(3.5), alt.value(0)),
                             tooltip=[
                                 alt.Tooltip("Grade:N", title="Grade"),
                                 alt.Tooltip("Metric:N", title="Category"),
@@ -2616,11 +2618,12 @@ with tab_live:
                     hover_pt = alt.selection_point(
                         fields=["Month_Label"],
                         on="pointerover",
+                        clear="pointerout",
                         nearest=True,
                         empty=False,
                     )
                     base_trend = alt.Chart(trend_long).encode(
-                        x=alt.X("Month_Label:N", sort=month_order, title="Month"),
+                        x=alt.X("Month_Label:N", sort=month_order, title="Month", axis=alt.Axis(labelAngle=0)),
                     )
                     lines = base_trend.mark_line(strokeWidth=3).encode(
                         y=alt.Y("Sessions:Q", title="Sessions Delivered"),
@@ -2634,7 +2637,7 @@ with tab_live:
                         ),
                     )
                     points = (
-                        base_trend.mark_circle(stroke="#ffffff", strokeWidth=2)
+                        base_trend.mark_circle(stroke="#ffffff", strokeWidth=2, cursor="pointer")
                         .encode(
                             y=alt.Y("Sessions:Q"),
                             color=alt.Color(
@@ -2644,7 +2647,7 @@ with tab_live:
                                     range=["#f58220", "#1f3c68"],
                                 ),
                             ),
-                            size=alt.condition(hover_pt, alt.value(260), alt.value(80)),
+                            size=alt.condition(hover_pt, alt.value(280), alt.value(80)),
                             tooltip=[
                                 alt.Tooltip("Month_Label:N", title="Month"),
                                 alt.Tooltip("Series:N", title="Metric"),
@@ -2670,7 +2673,7 @@ with tab_live:
                 else:
                     st.caption("Zero conducted sessions in the selected filter range.")
 
-            # ── Row 2 of Interactive Charts: Layered Donut Slice Pop-Out & Stacked Bar Pop-Out ──
+            # ── Row 2 of Interactive Charts: Exact-Angle Donut Pop-Out & Stacked Bar Pop-Out ──
             ch_col3, ch_col4 = st.columns(2)
 
             with ch_col3:
@@ -2681,24 +2684,35 @@ with tab_live:
                         dedup_sub.groupby("Sub_Module", as_index=False)
                         .size()
                         .rename(columns={"size": "Activities"})
-                        .sort_values("Activities", ascending=False)
+                        .sort_values(["Activities", "Sub_Module"], ascending=[False, True])
+                        .reset_index(drop=True)
                     )
+                    sub_counts["Rank"] = sub_counts.index
                     total_sub_acts = max(1, int(sub_counts["Activities"].sum()))
                     sub_counts["Share"] = (sub_counts["Activities"] / total_sub_acts * 100).round(1).astype(str) + "%"
+
+                    sub_domain = sub_counts["Sub_Module"].tolist()
+                    sub_palette = [
+                        "#1f3c68", "#f58220", "#2563eb", "#10b981", "#8b5cf6",
+                        "#ec4899", "#06b6d4", "#eab308", "#ef4444", "#14b8a6",
+                        "#6366f1", "#f97316", "#84cc16", "#a855f7", "#0284c7",
+                        "#d946ef", "#059669", "#dc2626", "#475569", "#78716c",
+                    ]
+                    color_range = [sub_palette[i % len(sub_palette)] for i in range(len(sub_domain))]
 
                     hover_slice = alt.selection_point(
                         fields=["Sub_Module"],
                         on="pointerover",
+                        clear="pointerout",
                         empty=False,
                     )
                     base_donut = alt.Chart(sub_counts).encode(
                         theta=alt.Theta("Activities:Q", stack=True),
+                        order=alt.Order("Rank:Q", sort="ascending"),
                         color=alt.Color(
                             "Sub_Module:N",
                             title="Sub Module",
-                            scale=alt.Scale(
-                                range=["#1f3c68", "#f58220", "#2b6cb0", "#38bdf8", "#10b981", "#8b5cf6", "#ec4899", "#64748b"]
-                            ),
+                            scale=alt.Scale(domain=sub_domain, range=color_range),
                         ),
                         tooltip=[
                             alt.Tooltip("Sub_Module:N", title="Sub Module"),
@@ -2706,21 +2720,30 @@ with tab_live:
                             alt.Tooltip("Share:N", title="Share"),
                         ],
                     )
-                    donut_main = (
-                        base_donut.mark_arc(innerRadius=54, outerRadius=112, padAngle=0.025, cornerRadius=4)
-                        .encode(opacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.84)))
-                        .add_params(hover_slice)
+                    donut_main = base_donut.mark_arc(
+                        innerRadius=54,
+                        outerRadius=108,
+                        padAngle=0.02,
+                        cornerRadius=4,
+                    ).encode(
+                        fillOpacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.84)),
                     )
+                    # Unfiltered full-dataset arc layer keeps identical start/end angles for every slice
                     donut_pop = (
                         base_donut.mark_arc(
-                            innerRadius=54,
-                            outerRadius=132,
-                            padAngle=0.025,
-                            cornerRadius=4,
+                            innerRadius=50,
+                            outerRadius=128,
+                            padAngle=0.02,
+                            cornerRadius=5,
                             stroke="#ffffff",
                             strokeWidth=2.5,
+                            cursor="pointer",
                         )
-                        .transform_filter(hover_slice)
+                        .encode(
+                            fillOpacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.001)),
+                            strokeOpacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.0)),
+                        )
+                        .add_params(hover_slice)
                     )
                     donut_chart = (donut_main + donut_pop).properties(height=330)
                     st.altair_chart(donut_chart, use_container_width=True)
@@ -2737,16 +2760,20 @@ with tab_live:
                         .rename(columns={"size": "Activities"})
                     )
                     hover_stack = alt.selection_point(
-                        fields=["Grade", "Module"],
                         on="pointerover",
-                        nearest=True,
+                        clear="pointerout",
                         empty=False,
                     )
                     stacked_mod = (
                         alt.Chart(mod_grade_df)
-                        .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+                        .mark_bar(
+                            cornerRadiusTopLeft=3,
+                            cornerRadiusTopRight=3,
+                            stroke="#0f172a",
+                            cursor="pointer",
+                        )
                         .encode(
-                            x=alt.X("Grade:N", sort=active_grades, title="Grade"),
+                            x=alt.X("Grade:N", sort=active_grades, title="Grade", axis=alt.Axis(labelAngle=0)),
                             y=alt.Y("Activities:Q", title="Unique Activities"),
                             color=alt.Color(
                                 "Module:N",
@@ -2755,10 +2782,8 @@ with tab_live:
                                 ),
                                 legend=alt.Legend(orient="top", title=None),
                             ),
-                            size=alt.condition(hover_stack, alt.value(36), alt.value(28)),
-                            opacity=alt.condition(hover_stack, alt.value(1.0), alt.value(0.8)),
-                            stroke=alt.condition(hover_stack, alt.value("#0f172a"), alt.value("transparent")),
-                            strokeWidth=alt.condition(hover_stack, alt.value(1.8), alt.value(0)),
+                            fillOpacity=alt.condition(hover_stack, alt.value(1.0), alt.value(0.78)),
+                            strokeWidth=alt.condition(hover_stack, alt.value(3.5), alt.value(0)),
                             tooltip=[
                                 alt.Tooltip("Grade:N", title="Grade"),
                                 alt.Tooltip("Module:N", title="Module"),
