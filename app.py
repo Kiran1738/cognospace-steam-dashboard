@@ -317,7 +317,7 @@ def enforce_org_login() -> dict[str, str]:
                         <span>STEAM Portal</span>
                         <span class="cs-brand-accent">CognoSpace</span>
                     </div>
-                    <div class="cs-eyebrow">ONE OPERATING UNIVERSE</div>
+                    <div class="cs-eyebrow">ONE-STOP REPORTING PLATFORM</div>
                     <h1 class="cs-hero-title">Every school docks to one trusted STEAM master.</h1>
                     <p class="cs-hero-sub">
                         Monthly Delivery Reports, Curriculum Tracking, Session Validation,
