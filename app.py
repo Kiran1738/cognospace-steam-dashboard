@@ -249,7 +249,7 @@ def enforce_org_login() -> dict[str, str]:
     organization domain emails (e.g., @cognospace.in).
     """
     if "auth" not in st.secrets:
-        return {"email": "local-dev@cognospace.in", "name": "Local Developer"}
+        return {"email": "local-dev@cognospace.in", "name": "Local Developer", "picture": ""}
 
     allowed_domain = str(st.secrets["auth"].get("allowed_domain", "cognospace.in")).strip().lower()
     allowed_emails = {
@@ -268,12 +268,24 @@ def enforce_org_login() -> dict[str, str]:
             div[data-testid="stDecoration"] {
                 display: none !important;
             }
-            .stApp {
+            .stApp,
+            section[data-testid="stMain"] {
                 background: #f5f4f0 !important;
-            }
-            .block-container {
+                margin: 0 !important;
                 padding: 0 !important;
+            }
+            .block-container,
+            div[data-testid="stMainBlockContainer"] {
+                padding: 0 !important;
+                margin: 0 !important;
                 max-width: 100% !important;
+            }
+            div[data-testid="stMainBlockContainer"] > div[data-testid="stVerticalBlock"] {
+                gap: 0 !important;
+            }
+            /* Collapse the invisible wrapper around the injected <style> tag so no top white gap appears */
+            div[data-testid="stMainBlockContainer"] > div[data-testid="stVerticalBlock"] > div.element-container:first-child {
+                display: none !important;
             }
             div[data-testid="stHorizontalBlock"] {
                 gap: 0 !important;
@@ -479,6 +491,7 @@ def enforce_org_login() -> dict[str, str]:
 
     user_email = str(getattr(st.user, "email", "") or "").strip().lower()
     user_name = str(getattr(st.user, "name", "") or user_email).strip()
+    user_picture = str(getattr(st.user, "picture", "") or "").strip()
 
     is_authorized = user_email.endswith(f"@{allowed_domain}") or (user_email in allowed_emails)
     if not is_authorized:
@@ -490,7 +503,7 @@ def enforce_org_login() -> dict[str, str]:
         st.button("🔄 Switch to CognoSpace Account (Sign Out)", on_click=st.logout, type="primary")
         st.stop()
 
-    return {"email": user_email, "name": user_name}
+    return {"email": user_email, "name": user_name, "picture": user_picture}
 
 
 current_user = enforce_org_login()
@@ -1443,20 +1456,24 @@ draft_dir = _get_draft_dir(draft_id)
 if "auth" in st.secrets:
     initials = "".join(part[0] for part in current_user["name"].split()[:2]).upper() or "CS"
     first_name = current_user["name"].split()[0] if current_user["name"].split() else "Educator"
-    _, right_bar = st.columns([4.3, 1.7])
+    avatar_html = (
+        f'<img src="{current_user["picture"]}" alt="{initials}" '
+        f'style="width:40px; height:40px; border-radius:50%; object-fit:cover; border:2px solid #f58220; flex-shrink:0;" />'
+        if current_user.get("picture")
+        else f"""<div style="width:40px; height:40px; border-radius:50%;
+                    background:linear-gradient(135deg, #1f3c68, #385e96);
+                    color:#ff9a56; font-weight:800; font-size:0.95rem;
+                    display:flex; align-items:center; justify-content:center;
+                    border:2px solid #f58220; flex-shrink:0;">{initials}</div>"""
+    )
+    _, right_bar = st.columns([4.1, 1.9])
     with right_bar:
-        with st.popover(f"🟢 {first_name}  ·  Account ▾", use_container_width=True):
+        with st.popover(f"🟢 {first_name}  ·  👨‍🏫 Educator  ·  Account", use_container_width=True):
             st.markdown(
                 f"""
                 <div style="padding:4px 2px 10px 2px; border-bottom:1px solid #e2e8f0; margin-bottom:10px;">
                     <div style="display:flex; align-items:center; gap:10px;">
-                        <div style="width:40px; height:40px; border-radius:50%;
-                                    background:linear-gradient(135deg, #1f3c68, #385e96);
-                                    color:#ff9a56; font-weight:800; font-size:0.95rem;
-                                    display:flex; align-items:center; justify-content:center;
-                                    border:2px solid #f58220; flex-shrink:0;">
-                            {initials}
-                        </div>
+                        {avatar_html}
                         <div style="overflow:hidden;">
                             <div style="font-weight:700; color:#0f172a; font-size:0.92rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                                 {current_user['name']}
