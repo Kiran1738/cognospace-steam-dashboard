@@ -49,10 +49,12 @@ st.set_page_config(
 )
 
 
+@st.cache_data(show_spinner=False)
 def _build_login_hero_visual() -> str:
     """
-    Returns an <img> tag if assets/login_hero.(png|jpg|webp) exists; otherwise renders
-    a crisp built-in Space-Station / STEAM orbital SVG card matching the SpaceStation theme.
+    Returns a cached <img> tag using assets/login_hero.(png|jpg|webp) if present,
+    otherwise encodes a SpaceStation / STEAM orbital SVG as a base64 data URI so
+    Streamlit's HTML sanitizer never strips any SVG elements.
     """
     for candidate in (
         ROOT / "assets" / "login_hero.png",
@@ -64,17 +66,16 @@ def _build_login_hero_visual() -> str:
             uri = path_to_data_uri(candidate)
             return f'<img src="{uri}" alt="CognoSpace STEAM Station" style="width:100%; height:100%; object-fit:cover; display:block;" />'
 
-    return """
-    <svg viewBox="0 0 640 270" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+    svg_markup = """<svg viewBox="0 0 640 270" width="640" height="270" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <radialGradient id="earthGlow" cx="50%" cy="115%" r="85%">
-          <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.55"/>
-          <stop offset="45%" stop-color="#1d4ed8" stop-opacity="0.28"/>
+          <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.6"/>
+          <stop offset="45%" stop-color="#1d4ed8" stop-opacity="0.3"/>
           <stop offset="100%" stop-color="#090d16" stop-opacity="0"/>
         </radialGradient>
-        <radialGradient id="sunBurst" cx="18%" cy="48%" r="42%">
+        <radialGradient id="sunBurst" cx="16%" cy="46%" r="40%">
           <stop offset="0%" stop-color="#fffbeb" stop-opacity="0.95"/>
-          <stop offset="28%" stop-color="#f59e0b" stop-opacity="0.45"/>
+          <stop offset="28%" stop-color="#f59e0b" stop-opacity="0.48"/>
           <stop offset="100%" stop-color="#090d16" stop-opacity="0"/>
         </radialGradient>
         <linearGradient id="hullGrad" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -88,66 +89,51 @@ def _build_login_hero_visual() -> str:
           <stop offset="100%" stop-color="#0f172a"/>
         </linearGradient>
       </defs>
-
-      <!-- Deep Space Backdrop -->
       <rect width="640" height="270" fill="#090e1a"/>
       <rect width="640" height="270" fill="url(#earthGlow)"/>
       <rect width="640" height="270" fill="url(#sunBurst)"/>
-
-      <!-- Stars -->
-      <g fill="#ffffff" opacity="0.75">
+      <g fill="#ffffff" opacity="0.8">
         <circle cx="62" cy="36" r="1.2"/><circle cx="145" cy="24" r="1.6"/><circle cx="240" cy="42" r="1.1"/>
         <circle cx="385" cy="28" r="1.5"/><circle cx="490" cy="45" r="1.2"/><circle cx="575" cy="32" r="1.7"/>
         <circle cx="95" cy="84" r="1.1"/><circle cx="520" cy="78" r="1.3"/><circle cx="605" cy="105" r="1.1"/>
       </g>
-
-      <!-- Curved Earth Horizon & City Lights -->
       <path d="M -40 235 Q 320 155 680 235 L 680 270 L -40 270 Z" fill="#0c192e"/>
-      <path d="M -40 235 Q 320 155 680 235" fill="none" stroke="#60a5fa" stroke-width="2.2" opacity="0.8"/>
-      <g fill="#fbbf24" opacity="0.65">
-        <circle cx="180" cy="236" r="1.5"/><circle cx="215" cy="228" r="1.8"/><circle cx="265" cy="221" r="1.4"/>
-        <circle cx="310" cy="218" r="2.0"/><circle cx="348" cy="222" r="1.6"/><circle cx="402" cy="229" r="1.7"/>
-        <circle cx="455" cy="238" r="1.4"/><circle cx="290" cy="242" r="1.3"/><circle cx="375" cy="244" r="1.5"/>
+      <path d="M -40 235 Q 320 155 680 235" fill="none" stroke="#60a5fa" stroke-width="2.4" opacity="0.85"/>
+      <g fill="#fbbf24" opacity="0.75">
+        <circle cx="180" cy="236" r="1.6"/><circle cx="215" cy="228" r="1.9"/><circle cx="265" cy="221" r="1.5"/>
+        <circle cx="310" cy="218" r="2.1"/><circle cx="348" cy="222" r="1.7"/><circle cx="402" cy="229" r="1.8"/>
+        <circle cx="455" cy="238" r="1.5"/><circle cx="290" cy="242" r="1.4"/><circle cx="375" cy="244" r="1.6"/>
       </g>
-
-      <!-- Solar Array Wings (Left & Right) -->
-      <g stroke="#93c5fd" stroke-width="0.8">
+      <g stroke="#93c5fd" stroke-width="0.9">
         <rect x="88" y="42" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
         <rect x="140" y="42" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
         <rect x="88" y="138" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
         <rect x="140" y="138" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
-
         <rect x="456" y="42" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
         <rect x="508" y="42" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
         <rect x="456" y="138" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
         <rect x="508" y="138" width="44" height="72" rx="3" fill="url(#solarPanel)"/>
       </g>
-
-      <!-- Main Structural Truss -->
       <rect x="82" y="122" width="476" height="8" rx="3" fill="#94a3b8"/>
-
-      <!-- Pressurized Core Modules -->
       <rect x="206" y="106" width="228" height="40" rx="12" fill="url(#hullGrad)" stroke="#475569" stroke-width="1.2"/>
       <rect x="292" y="76" width="56" height="102" rx="10" fill="url(#hullGrad)" stroke="#475569" stroke-width="1.2"/>
       <circle cx="320" cy="126" r="22" fill="#1e293b" stroke="#f59e0b" stroke-width="2.5"/>
-      <circle cx="320" cy="126" r="13" fill="#38bdf8" opacity="0.85"/>
-      <!-- Warm Cabin Windows -->
+      <circle cx="320" cy="126" r="13" fill="#38bdf8" opacity="0.9"/>
       <rect x="232" y="120" width="14" height="8" rx="2" fill="#fbbf24"/>
       <rect x="256" y="120" width="14" height="8" rx="2" fill="#fbbf24"/>
       <rect x="370" y="120" width="14" height="8" rx="2" fill="#fbbf24"/>
       <rect x="394" y="120" width="14" height="8" rx="2" fill="#fbbf24"/>
-      <!-- Docking Node & Dish -->
       <rect x="307" y="54" width="26" height="22" rx="4" fill="#cbd5e1"/>
-      <path d="M 304 54 Q 320 40 336 54" fill="none" stroke="#f59e0b" stroke-width="2.2"/>
-    </svg>
-    """
+      <path d="M 304 54 Q 320 40 336 54" fill="none" stroke="#f59e0b" stroke-width="2.4"/>
+    </svg>"""
+    b64_svg = base64.b64encode(svg_markup.encode("utf-8")).decode("ascii")
+    return f'<img src="data:image/svg+xml;base64,{b64_svg}" alt="CognoSpace STEAM Station" style="width:100%; height:100%; object-fit:cover; display:block;" />'
 
 
 def enforce_org_login() -> dict[str, str]:
     """
     Requires Google OAuth login and strictly restricts access to official
     organization domain emails (e.g., @cognospace.in).
-    Renders a full-viewport split-screen login experience modeled after SpaceStation CognoSpace.
     """
     if "auth" not in st.secrets:
         return {"email": "local-dev@cognospace.in", "name": "Local Developer"}
@@ -164,7 +150,6 @@ def enforce_org_login() -> dict[str, str]:
         st.markdown(
             """
             <style>
-            /* Full-bleed split-screen reset for login view */
             header[data-testid="stHeader"],
             div[data-testid="stToolbar"],
             div[data-testid="stDecoration"] {
@@ -185,9 +170,9 @@ def enforce_org_login() -> dict[str, str]:
             /* Left column: Deep Space Navy with warm radial amber glow */
             div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child {
                 background:
-                    radial-gradient(circle at 68% 24%, rgba(245, 158, 11, 0.20) 0%, rgba(245, 158, 11, 0.05) 34%, rgba(15, 21, 35, 0) 66%),
+                    radial-gradient(circle at 68% 24%, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0.05) 34%, rgba(15, 21, 35, 0) 66%),
                     linear-gradient(160deg, #0d1322 0%, #11192c 55%, #0b101d 100%) !important;
-                padding: 3.4rem 4rem !important;
+                padding: 3.5rem 4rem !important;
                 display: flex !important;
                 flex-direction: column !important;
                 justify-content: center !important;
@@ -196,11 +181,17 @@ def enforce_org_login() -> dict[str, str]:
             /* Right column: Warm off-white sign-in canvas */
             div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child {
                 background-color: #f5f4f0 !important;
-                padding: 3.4rem 4.5rem !important;
+                padding: 3.5rem 4rem !important;
                 display: flex !important;
                 flex-direction: column !important;
                 justify-content: center !important;
+                align-items: center !important;
                 min-height: 100vh !important;
+            }
+            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child > div[data-testid="stVerticalBlock"] {
+                max-width: 390px !important;
+                width: 100% !important;
+                margin: 0 auto !important;
             }
             .cs-brand-row {
                 display: flex;
@@ -208,22 +199,22 @@ def enforce_org_login() -> dict[str, str]:
                 gap: 8px;
                 font-size: 1.08rem;
                 font-weight: 700;
-                color: #ffffff;
+                color: #ffffff !important;
                 margin-bottom: 0.45rem;
             }
             .cs-brand-spark {
-                color: #f8fafc;
+                color: #f8fafc !important;
                 font-size: 1.15rem;
             }
             .cs-brand-accent {
-                color: #f59e0b;
+                color: #f59e0b !important;
             }
             .cs-eyebrow {
                 font-size: 0.72rem;
                 font-weight: 700;
                 letter-spacing: 2.2px;
                 text-transform: uppercase;
-                color: #eab308;
+                color: #eab308 !important;
                 margin-bottom: 1.65rem;
             }
             .cs-hero-title {
@@ -231,14 +222,14 @@ def enforce_org_login() -> dict[str, str]:
                 font-weight: 800;
                 line-height: 1.12;
                 letter-spacing: -0.03em;
-                color: #ffffff;
+                color: #ffffff !important;
                 margin: 0 0 1.25rem 0;
                 max-width: 520px;
             }
             .cs-hero-sub {
                 font-size: 0.98rem;
                 line-height: 1.65;
-                color: #94a3b8;
+                color: #94a3b8 !important;
                 margin: 0 0 2.2rem 0;
                 max-width: 500px;
             }
@@ -251,11 +242,6 @@ def enforce_org_login() -> dict[str, str]:
                 border: 1px solid rgba(148, 163, 184, 0.22);
                 box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45);
                 background: #090e1a;
-            }
-            .cs-signin-wrap {
-                max-width: 390px;
-                width: 100%;
-                margin: 0 auto;
             }
             .cs-shield-badge {
                 width: 44px;
@@ -270,16 +256,16 @@ def enforce_org_login() -> dict[str, str]:
             .cs-welcome-title {
                 font-size: 1.85rem;
                 font-weight: 800;
-                color: #18181b;
+                color: #18181b !important;
                 letter-spacing: -0.02em;
                 margin: 0 0 0.35rem 0;
             }
             .cs-welcome-sub {
                 font-size: 0.92rem;
-                color: #71717a;
-                margin: 0 0 1.65rem 0;
+                color: #71717a !important;
+                margin: 0 0 1.4rem 0;
             }
-            /* Style the Streamlit sign-in button as a crisp white Google card button */
+            /* Crisp white Google card button */
             div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child div.stButton > button {
                 background-color: #ffffff !important;
                 color: #18181b !important;
@@ -288,8 +274,12 @@ def enforce_org_login() -> dict[str, str]:
                 padding: 0.72rem 1.25rem !important;
                 font-weight: 600 !important;
                 font-size: 0.95rem !important;
-                box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05) !important;
+                box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06) !important;
                 transition: all 0.18s ease !important;
+            }
+            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child div.stButton > button p {
+                color: #18181b !important;
+                font-weight: 600 !important;
             }
             div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child div.stButton > button:hover {
                 background-color: #fafafa !important;
@@ -300,9 +290,9 @@ def enforce_org_login() -> dict[str, str]:
             .cs-signin-footnote {
                 font-size: 0.76rem;
                 line-height: 1.5;
-                color: #8a8a93;
+                color: #71717a !important;
                 text-align: center;
-                margin-top: 1.15rem;
+                margin-top: 1rem;
             }
             @media (max-width: 900px) {
                 div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child,
@@ -343,10 +333,10 @@ def enforce_org_login() -> dict[str, str]:
 
         with right_col:
             st.markdown(
-                f"""
-                <div class="cs-signin-wrap">
+                """
+                <div>
                     <div class="cs-shield-badge">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
                             <path d="m9 12 2 2 4-4"/>
                         </svg>
@@ -357,22 +347,20 @@ def enforce_org_login() -> dict[str, str]:
                 """,
                 unsafe_allow_html=True,
             )
-            _, btn_wrap, _ = st.columns([0.12, 0.76, 0.12])
-            with btn_wrap:
-                st.button(
-                    "Continue with Google",
-                    on_click=st.login,
-                    use_container_width=True,
-                )
-                st.markdown(
-                    f"""
-                    <div class="cs-signin-footnote">
-                        Verified <strong>@{allowed_domain}</strong> accounts can generate school dashboards
-                        and sync curriculum metrics.
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+            st.button(
+                "Continue with Google",
+                on_click=st.login,
+                use_container_width=True,
+            )
+            st.markdown(
+                f"""
+                <div class="cs-signin-footnote">
+                    Verified <strong>@{allowed_domain}</strong> accounts can generate school dashboards
+                    and sync curriculum metrics.
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
         st.stop()
 
@@ -533,7 +521,10 @@ st.markdown(
 
 # ── Reload-Safe Draft Persistence Helpers ──
 def _cleanup_old_drafts(max_age_hours: int = 24) -> None:
-    """Removes expired temporary upload folders older than max_age_hours."""
+    """Removes expired temporary upload folders older than max_age_hours (throttled per session)."""
+    if st.session_state.get("_drafts_cleaned"):
+        return
+    st.session_state["_drafts_cleaned"] = True
     if not DRAFT_ROOT.exists():
         return
     cutoff = time.time() - (max_age_hours * 3600)
@@ -752,10 +743,10 @@ def render_scaled_html_preview(raw_html: str, preview_height: int = 820) -> None
     components.html(scaled_wrapper, height=preview_height, scrolling=False)
 
 
+@st.cache_data(show_spinner=False)
 def inspect_excel_workbook(excel_bytes: bytes) -> tuple[list[str], list[str], list[str]]:
     """
-    Intelligently resolves Feedback & grade tabs even when teachers use variations
-    (e.g., 'feedback ', 'Session Log', '3', 'Grade 3', 'Class IV', 'Mont3', 'UKG').
+    Cached inspection of Feedback & grade tabs across reruns when widget values change.
     Returns (detected_canonical_grades, blocking_errors, auto_fix_notes).
     """
     detected: set[str] = set()
@@ -841,13 +832,12 @@ def _extract_all_dates_from_series(date_series: pd.Series) -> pd.Series:
     return pd.Series(dates)
 
 
+@st.cache_data(show_spinner=False)
 def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, str]:
     """
-    Infers the academic year start month (March–August window) from the earliest valid
-    date in the Feedback sheet (and Done dates in grade sheets as fallback).
+    Cached Academic Year start-month detection (March–August window).
     Ignores late-year dates (Sep–Feb) so a stray December entry never shifts the
     Academic Year window to Dec–Nov. Defaults to 4 (April) if none exist.
-    Returns (start_month_int, human_readable_description).
     """
     candidate_dates: list[datetime.date] = []
 
@@ -879,7 +869,6 @@ def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, st
         except Exception:
             pass
 
-    # Only treat March–August (months 3..8) as valid academic year start months
     valid_ay_starts = [d for d in candidate_dates if 3 <= d.month <= 8]
     if valid_ay_starts:
         earliest_dt = min(valid_ay_starts)
@@ -893,6 +882,7 @@ def detect_academic_year_start_month(excel_bytes: bytes | None) -> tuple[int, st
     return 4, "April (4) — default"
 
 
+@st.cache_data(show_spinner=False)
 def validate_academic_year_match(
     academic_year: str,
     start_month: int,
@@ -901,8 +891,8 @@ def validate_academic_year_match(
     excel_bytes: bytes | None = None,
 ) -> list[str]:
     """
-    Verifies that Report Start/End dates and uploaded Excel dates match
-    the selected Academic Year (e.g. '2025-26' with auto-detected start_month).
+    Cached verification that Report Start/End dates and uploaded Excel dates match
+    the selected Academic Year.
     """
     errors: list[str] = []
     try:
@@ -958,8 +948,9 @@ def validate_academic_year_match(
     return errors
 
 
+@st.cache_data(show_spinner=False)
 def build_sample_excel_bytes() -> bytes:
-    """Generates a clean sample Excel template with strict DD/MM/YYYY date validation."""
+    """Generates and caches a clean sample Excel template with strict DD/MM/YYYY date validation."""
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         fb_sample = pd.DataFrame([
@@ -1164,17 +1155,17 @@ def build_validation_errors_excel(
                     horizontal="left", vertical="top", wrap_text=True
                 )
 
-        # Tab 2: Official Curriculum Reference so teachers can copy-paste valid spellings easily
         if master_catalog and master_catalog.get("loaded"):
             mods = sorted(master_catalog.get("modules", {}).values())
             subs = sorted(master_catalog.get("sub_modules", {}).values())
             max_len = max(len(mods), len(subs), 1)
-            combined_ref = []
-            for i in range(max_len):
-                combined_ref.append({
+            combined_ref = [
+                {
                     "Valid Module": mods[i] if i < len(mods) else "",
                     "Valid Sub Module": subs[i] if i < len(subs) else "",
-                })
+                }
+                for i in range(max_len)
+            ]
             df_ref = pd.DataFrame(combined_ref)
             df_ref.to_excel(writer, sheet_name="Valid_Curriculum_Reference", index=False)
             ws_ref = writer.sheets["Valid_Curriculum_Reference"]
@@ -1405,14 +1396,16 @@ with tab_generate:
             help="Select the last day of the same reporting month (e.g., 31/10/2026). YTD totals from the start of the academic year are calculated automatically.",
         )
 
-    st.query_params.update({
+    desired_qp = {
         "draft": draft_id,
         "school": school_name,
         "loc": school_location,
         "ay": academic_year,
         "from": date_from.isoformat(),
         "to": date_to.isoformat(),
-    })
+    }
+    if any(qp.get(k) != v for k, v in desired_qp.items()):
+        st.query_params.update(desired_qp)
 
     st.divider()
     st.markdown('<div class="step-badge">STEP 2 OF 3</div>', unsafe_allow_html=True)
@@ -1718,7 +1711,7 @@ with tab_generate:
                             for g, photo_items in resolved_grade_photos.items():
                                 if photo_items:
                                     has_any_photos = True
-                                    g_num = ROMAN_GRADES.index(g)  # 0 for PRE-K, 1..10 for I..X
+                                    g_num = ROMAN_GRADES.index(g)
                                     g_folder = act_tmp_dir / f"grade{g_num}"
                                     g_folder.mkdir(exist_ok=True)
                                     for f_idx, p_obj in enumerate(photo_items):
@@ -1731,20 +1724,20 @@ with tab_generate:
                                 available_height = 1088 - 50
                                 available_width = 1587 - 36
                                 block_h = int((available_height - max(0, rows - 1)) / max(1, rows)) - 8
+                                uniform_block_w = int((available_width - 12) / max(1, max_cols)) - 8
+                                full_gallery = build_activity_gallery(
+                                    act_tmp_dir,
+                                    block_w=uniform_block_w,
+                                    block_h=block_h,
+                                    title_h=18,
+                                    pad=8,
+                                    gap=4,
+                                    max_images=6,
+                                    jpeg_quality=90,
+                                )
                                 cursor = 0
                                 for row_count in distribution:
-                                    row_block_w = int((available_width - 12) / row_count) - 8
-                                    row_gallery = build_activity_gallery(
-                                        act_tmp_dir,
-                                        block_w=row_block_w,
-                                        block_h=block_h,
-                                        title_h=18,
-                                        pad=8,
-                                        gap=4,
-                                        max_images=6,
-                                        jpeg_quality=90,
-                                    )
-                                    gallery_rows.append(row_gallery[cursor : cursor + row_count])
+                                    gallery_rows.append(full_gallery[cursor : cursor + row_count])
                                     cursor += row_count
 
                             context = {
