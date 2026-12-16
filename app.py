@@ -1100,7 +1100,7 @@ def prepare_live_workbook_datasets(excel_bytes: bytes) -> tuple[pd.DataFrame, pd
     Parses the uploaded Excel workbook into two clean, filter-ready DataFrames
     for the Live Interactive Analytics tab:
       1. sessions_df: all valid Feedback rows with parsed Date, Grade, Section,
-         Conducted status (1/0), Students count, Module, Sub Module, Activity Performed.
+         Conducted status (1/0), Module, Sub Module, Activity Performed.
       2. curriculum_df: all planned lessons from Grade tabs (I–X / PRE-K) with
          per-section Done-DD/MM/YYYY completion dates.
     """
@@ -1116,7 +1116,6 @@ def prepare_live_workbook_datasets(excel_bytes: bytes) -> tuple[pd.DataFrame, pd
         class_col = next((c for c in df_fb.columns if c.lower() in ("class", "grade")), None)
         sec_col = next((c for c in df_fb.columns if c.lower() == "section"), None)
         cond_col = next((c for c in df_fb.columns if "conducted" in c.lower()), None)
-        stu_col = next((c for c in df_fb.columns if "student" in c.lower()), None)
         mod_col = next((c for c in df_fb.columns if c.lower() == "module"), None)
         sub_col = next((c for c in df_fb.columns if c.lower().replace("-", " ") in ("sub module", "sub domain", "subdomain")), None)
         act_col = next((c for c in df_fb.columns if "activity" in c.lower() or "topic" in c.lower()), None)
@@ -1156,16 +1155,6 @@ def prepare_live_workbook_datasets(excel_bytes: bytes) -> tuple[pd.DataFrame, pd
                 if act_val.lower() == "nan":
                     act_val = ""
 
-                stu_num = 0
-                if stu_col and pd.notna(r.get(stu_col)):
-                    raw_stu = str(r.get(stu_col)).strip()
-                    if "/" in raw_stu:
-                        raw_stu = raw_stu.split("/")[0].strip()
-                    try:
-                        stu_num = int(float(raw_stu))
-                    except ValueError:
-                        stu_num = 0
-
                 sessions_rows.append({
                     "Date": ts.date(),
                     "Month": ts.strftime("%Y-%m"),
@@ -1174,7 +1163,6 @@ def prepare_live_workbook_datasets(excel_bytes: bytes) -> tuple[pd.DataFrame, pd
                     "Section": sec_val,
                     "Conducted": cond_val,
                     "Status": "Conducted" if cond_val == 1 else "No-Show",
-                    "Students": stu_num,
                     "Module": mod_val or "Unspecified",
                     "Sub_Module": sub_val,
                     "Activity": act_val,
@@ -2378,7 +2366,7 @@ with tab_live:
         """
         <div class="info-card">
         <strong>Explore Your Uploaded Workbook in Real Time!</strong> Filter by Date Window, Grade, Section, or STEAM Module
-        below—every KPI card and chart updates instantaneously from your uploaded Excel file.
+        below—and hover over any bar, line point, or slice to pop it out and inspect live metrics.
         </div>
         """,
         unsafe_allow_html=True,
@@ -2519,9 +2507,8 @@ with tab_live:
                         completed_lessons_cnt += 1
 
             live_completion_pct = round((completed_lessons_cnt / total_planned_lessons) * 100) if total_planned_lessons > 0 else 0
-            total_students_reached = int(conducted_df["Students"].sum()) if not conducted_df.empty else 0
 
-            lk1, lk2, lk3, lk4, lk5, lk6 = st.columns(6)
+            lk1, lk2, lk3, lk4, lk5 = st.columns(5)
             lk1.metric(
                 "Active Grades",
                 live_grades_cov,
@@ -2549,15 +2536,10 @@ with tab_live:
                 delta_color="off",
                 help="Filtered curriculum lessons with Done dates inside the selected date window ÷ Filtered planned lessons.",
             )
-            lk6.metric(
-                "Student Participations",
-                f"{total_students_reached:,}" if total_students_reached > 0 else "—",
-                help="Sum of student attendance recorded across filtered conducted sessions.",
-            )
 
             st.divider()
 
-            # ── Row 1 of Interactive Charts: Activities Per Grade & Session Trend ──
+            # ── Row 1 of Interactive Charts (Hover Pop-Out & Zoom Enabled) ──
             ch_col1, ch_col2 = st.columns(2)
 
             with ch_col1:
@@ -2575,9 +2557,15 @@ with tab_live:
 
                 df_gchart = pd.DataFrame(grade_chart_rows)
                 if not df_gchart.empty:
+                    hover_bar = alt.selection_point(
+                        fields=["Grade", "Metric"],
+                        on="pointerover",
+                        nearest=True,
+                        empty=False,
+                    )
                     bar_grade = (
                         alt.Chart(df_gchart)
-                        .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+                        .mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5)
                         .encode(
                             x=alt.X("Grade:N", sort=active_grades, title="Grade"),
                             y=alt.Y("Count:Q", title="Activities / Lessons"),
@@ -2590,9 +2578,18 @@ with tab_live:
                                 ),
                                 legend=alt.Legend(orient="top", title=None),
                             ),
-                            tooltip=["Grade:N", "Metric:N", "Count:Q"],
+                            size=alt.condition(hover_bar, alt.value(26), alt.value(18)),
+                            opacity=alt.condition(hover_bar, alt.value(1.0), alt.value(0.78)),
+                            stroke=alt.condition(hover_bar, alt.value("#0f172a"), alt.value("transparent")),
+                            strokeWidth=alt.condition(hover_bar, alt.value(1.8), alt.value(0)),
+                            tooltip=[
+                                alt.Tooltip("Grade:N", title="Grade"),
+                                alt.Tooltip("Metric:N", title="Category"),
+                                alt.Tooltip("Count:Q", title="Count"),
+                            ],
                         )
-                        .properties(height=320)
+                        .add_params(hover_bar)
+                        .properties(height=330)
                     )
                     st.altair_chart(bar_grade, use_container_width=True)
                 else:
@@ -2615,29 +2612,65 @@ with tab_live:
                         value_name="Sessions",
                     )
                     month_order = trend_df["Month_Label"].tolist()
-                    line_trend = (
-                        alt.Chart(trend_long)
-                        .mark_line(point=alt.OverlayMarkDef(size=70), strokeWidth=3)
+
+                    hover_pt = alt.selection_point(
+                        fields=["Month_Label"],
+                        on="pointerover",
+                        nearest=True,
+                        empty=False,
+                    )
+                    base_trend = alt.Chart(trend_long).encode(
+                        x=alt.X("Month_Label:N", sort=month_order, title="Month"),
+                    )
+                    lines = base_trend.mark_line(strokeWidth=3).encode(
+                        y=alt.Y("Sessions:Q", title="Sessions Delivered"),
+                        color=alt.Color(
+                            "Series:N",
+                            scale=alt.Scale(
+                                domain=["Monthly Sessions", "Cumulative Sessions"],
+                                range=["#f58220", "#1f3c68"],
+                            ),
+                            legend=alt.Legend(orient="top", title=None),
+                        ),
+                    )
+                    points = (
+                        base_trend.mark_circle(stroke="#ffffff", strokeWidth=2)
                         .encode(
-                            x=alt.X("Month_Label:N", sort=month_order, title="Month"),
-                            y=alt.Y("Sessions:Q", title="Sessions Delivered"),
+                            y=alt.Y("Sessions:Q"),
                             color=alt.Color(
                                 "Series:N",
                                 scale=alt.Scale(
                                     domain=["Monthly Sessions", "Cumulative Sessions"],
                                     range=["#f58220", "#1f3c68"],
                                 ),
-                                legend=alt.Legend(orient="top", title=None),
                             ),
-                            tooltip=["Month_Label:N", "Series:N", "Sessions:Q"],
+                            size=alt.condition(hover_pt, alt.value(260), alt.value(80)),
+                            tooltip=[
+                                alt.Tooltip("Month_Label:N", title="Month"),
+                                alt.Tooltip("Series:N", title="Metric"),
+                                alt.Tooltip("Sessions:Q", title="Sessions"),
+                            ],
                         )
-                        .properties(height=320)
+                        .add_params(hover_pt)
                     )
-                    st.altair_chart(line_trend, use_container_width=True)
+                    hover_rule = (
+                        alt.Chart(trend_df)
+                        .mark_rule(color="#94a3b8", strokeDash=[4, 4], strokeWidth=1.5)
+                        .encode(
+                            x=alt.X("Month_Label:N", sort=month_order),
+                            opacity=alt.condition(hover_pt, alt.value(0.9), alt.value(0)),
+                            tooltip=[
+                                alt.Tooltip("Month_Label:N", title="Month"),
+                                alt.Tooltip("Monthly Sessions:Q", title="Monthly Sessions"),
+                                alt.Tooltip("Cumulative Sessions:Q", title="YTD Cumulative"),
+                            ],
+                        )
+                    )
+                    st.altair_chart((lines + hover_rule + points).properties(height=330), use_container_width=True)
                 else:
                     st.caption("Zero conducted sessions in the selected filter range.")
 
-            # ── Row 2 of Interactive Charts: Sub-Module Donut & Module Stacked Bar ──
+            # ── Row 2 of Interactive Charts: Donut Pop-Out & Stacked Bar Pop-Out ──
             ch_col3, ch_col4 = st.columns(2)
 
             with ch_col3:
@@ -2650,11 +2683,20 @@ with tab_live:
                         .rename(columns={"size": "Activities"})
                         .sort_values("Activities", ascending=False)
                     )
+                    total_sub_acts = max(1, int(sub_counts["Activities"].sum()))
+                    sub_counts["Share"] = (sub_counts["Activities"] / total_sub_acts * 100).round(1).astype(str) + "%"
+
+                    hover_slice = alt.selection_point(
+                        fields=["Sub_Module"],
+                        on="pointerover",
+                        empty=False,
+                    )
                     donut_chart = (
                         alt.Chart(sub_counts)
-                        .mark_arc(innerRadius=58, outerRadius=115, padAngle=0.02)
+                        .mark_arc(innerRadius=54, padAngle=0.025, cornerRadius=4)
                         .encode(
-                            theta=alt.Theta("Activities:Q"),
+                            theta=alt.Theta("Activities:Q", stack=True),
+                            radius=alt.condition(hover_slice, alt.value(132), alt.value(112)),
                             color=alt.Color(
                                 "Sub_Module:N",
                                 title="Sub Module",
@@ -2662,9 +2704,17 @@ with tab_live:
                                     range=["#1f3c68", "#f58220", "#2b6cb0", "#38bdf8", "#10b981", "#8b5cf6", "#ec4899", "#64748b"]
                                 ),
                             ),
-                            tooltip=["Sub_Module:N", "Activities:Q"],
+                            opacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.84)),
+                            stroke=alt.condition(hover_slice, alt.value("#ffffff"), alt.value("transparent")),
+                            strokeWidth=alt.condition(hover_slice, alt.value(2.5), alt.value(0)),
+                            tooltip=[
+                                alt.Tooltip("Sub_Module:N", title="Sub Module"),
+                                alt.Tooltip("Activities:Q", title="Unique Activities"),
+                                alt.Tooltip("Share:N", title="Share"),
+                            ],
                         )
-                        .properties(height=320)
+                        .add_params(hover_slice)
+                        .properties(height=330)
                     )
                     st.altair_chart(donut_chart, use_container_width=True)
                 else:
@@ -2679,9 +2729,15 @@ with tab_live:
                         .size()
                         .rename(columns={"size": "Activities"})
                     )
+                    hover_stack = alt.selection_point(
+                        fields=["Grade", "Module"],
+                        on="pointerover",
+                        nearest=True,
+                        empty=False,
+                    )
                     stacked_mod = (
                         alt.Chart(mod_grade_df)
-                        .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+                        .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
                         .encode(
                             x=alt.X("Grade:N", sort=active_grades, title="Grade"),
                             y=alt.Y("Activities:Q", title="Unique Activities"),
@@ -2692,9 +2748,18 @@ with tab_live:
                                 ),
                                 legend=alt.Legend(orient="top", title=None),
                             ),
-                            tooltip=["Grade:N", "Module:N", "Activities:Q"],
+                            size=alt.condition(hover_stack, alt.value(36), alt.value(28)),
+                            opacity=alt.condition(hover_stack, alt.value(1.0), alt.value(0.8)),
+                            stroke=alt.condition(hover_stack, alt.value("#0f172a"), alt.value("transparent")),
+                            strokeWidth=alt.condition(hover_stack, alt.value(1.8), alt.value(0)),
+                            tooltip=[
+                                alt.Tooltip("Grade:N", title="Grade"),
+                                alt.Tooltip("Module:N", title="Module"),
+                                alt.Tooltip("Activities:Q", title="Unique Activities"),
+                            ],
                         )
-                        .properties(height=320)
+                        .add_params(hover_stack)
+                        .properties(height=330)
                     )
                     st.altair_chart(stacked_mod, use_container_width=True)
                 else:
@@ -2703,7 +2768,7 @@ with tab_live:
             # ── Interactive Session Drill-Down Table & CSV Download ──
             with st.expander(f"📋 View & Export Filtered Session Records ({len(filt_sess)} rows)", expanded=False):
                 if not filt_sess.empty:
-                    display_cols = ["Date", "Grade", "Section", "Status", "Students", "Module", "Sub_Module", "Activity"]
+                    display_cols = ["Date", "Grade", "Section", "Status", "Module", "Sub_Module", "Activity"]
                     st.dataframe(
                         filt_sess[display_cols].sort_values(["Date", "Grade", "Section"], ascending=[False, True, True]),
                         use_container_width=True,
