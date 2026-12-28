@@ -83,7 +83,7 @@ def _load_cognospace_favicon() -> Image.Image | str:
 
 
 st.set_page_config(
-    page_title="CognoSpace | STEAM Delivery Dashboard Generator",
+    page_title="CognoSpace | STEAM Delivery Studio",
     page_icon=_load_cognospace_favicon(),
     layout="wide",
 )
@@ -93,8 +93,8 @@ st.set_page_config(
 def _build_login_hero_visual() -> str:
     """
     Returns a cached <img> tag using assets/login_hero.(png|jpg|webp) if present,
-    otherwise renders a crisp, realistic preview of the CognoSpace Excel-to-STEAM
-    Executive Dashboard workflow.
+    otherwise renders a CognoQuest Studio-inspired warm orbital illustration with
+    floating white status cards showcasing the Excel-to-STEAM Dashboard pipeline.
     """
     for candidate in (
         ROOT / "assets" / "login_hero.png",
@@ -104,150 +104,115 @@ def _build_login_hero_visual() -> str:
     ):
         if candidate.exists():
             uri = path_to_data_uri(candidate)
-            return f'<img src="{uri}" alt="CognoSpace STEAM Dashboard" style="width:100%; height:100%; object-fit:cover; display:block;" />'
+            return f'<img src="{uri}" alt="CognoSpace STEAM Studio" style="width:100%; height:auto; border-radius:20px; display:block;" />'
 
-    svg_markup = """<svg viewBox="0 0 640 270" width="640" height="270" xmlns="http://www.w3.org/2000/svg">
+    svg_markup = """<svg viewBox="0 0 600 360" width="600" height="360" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#0f172a"/>
-          <stop offset="55%" stop-color="#172554"/>
-          <stop offset="100%" stop-color="#0b1120"/>
-        </linearGradient>
-        <radialGradient id="amberSpot" cx="72%" cy="35%" r="55%">
-          <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.28"/>
-          <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
+        <radialGradient id="orbFill" cx="50%" cy="50%" r="52%">
+          <stop offset="0%" stop-color="#fde4c8" stop-opacity="0.95"/>
+          <stop offset="72%" stop-color="#fbd8b0" stop-opacity="0.78"/>
+          <stop offset="100%" stop-color="#fffaf5" stop-opacity="0"/>
         </radialGradient>
-        <linearGradient id="barOrange" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#fb923c"/>
+        <linearGradient id="orangeDeck" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#f97316"/>
           <stop offset="100%" stop-color="#ea580c"/>
         </linearGradient>
-        <linearGradient id="barBlue" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#60a5fa"/>
-          <stop offset="100%" stop-color="#2563eb"/>
-        </linearGradient>
+        <filter id="cardShadow" x="-12%" y="-12%" width="124%" height="132%">
+          <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#171821" flood-opacity="0.08"/>
+        </filter>
       </defs>
 
-      <!-- Background -->
-      <rect width="640" height="270" fill="url(#bgGrad)"/>
-      <rect width="640" height="270" fill="url(#amberSpot)"/>
+      <!-- Soft Warm Apricot Orbital Circle -->
+      <circle cx="310" cy="184" r="148" fill="url(#orbFill)"/>
+      <circle cx="310" cy="184" r="134" fill="#fde7ce" fill-opacity="0.65" stroke="#f5cfa6" stroke-width="1.5"/>
+      <circle cx="310" cy="184" r="118" fill="none" stroke="#ea580c" stroke-opacity="0.28" stroke-width="1.3" stroke-dasharray="5 5"/>
 
-      <!-- Subtle Grid Pattern -->
-      <g stroke="#334155" stroke-width="0.6" opacity="0.35">
-        <line x1="0" y1="54" x2="640" y2="54"/><line x1="0" y1="108" x2="640" y2="108"/>
-        <line x1="0" y1="162" x2="640" y2="162"/><line x1="0" y1="216" x2="640" y2="216"/>
-        <line x1="128" y1="0" x2="128" y2="270"/><line x1="256" y1="0" x2="256" y2="270"/>
-        <line x1="384" y1="0" x2="384" y2="270"/><line x1="512" y1="0" x2="512" y2="270"/>
+      <!-- Center STEAM Dashboard Hub Console -->
+      <g transform="translate(185, 96)" filter="url(#cardShadow)">
+        <rect width="250" height="168" rx="16" fill="#ffffff" stroke="#f1e4d6" stroke-width="1.5"/>
+        <!-- Top Studio Bar -->
+        <rect width="250" height="32" rx="16" fill="#171821"/>
+        <rect y="18" width="250" height="14" fill="#171821"/>
+        <circle cx="18" cy="16" r="4.5" fill="#ef4444"/>
+        <circle cx="31" cy="16" r="4.5" fill="#f59e0b"/>
+        <circle cx="44" cy="16" r="4.5" fill="#22c55e"/>
+        <rect x="178" y="8" width="58" height="16" rx="8" fill="url(#orangeDeck)"/>
+        <text x="190" y="19" fill="#ffffff" font-family="sans-serif" font-size="8.5" font-weight="700">● LIVE A3</text>
+
+        <!-- Mini KPI Trio -->
+        <rect x="14" y="42" width="68" height="36" rx="8" fill="#fff7ed" stroke="#fed7aa"/>
+        <text x="22" y="54" fill="#9a3412" font-family="sans-serif" font-size="7" font-weight="700">SESSIONS</text>
+        <text x="22" y="70" fill="#ea580c" font-family="sans-serif" font-size="13" font-weight="800">142</text>
+
+        <rect x="91" y="42" width="68" height="36" rx="8" fill="#f5f3ff" stroke="#ddd6fe"/>
+        <text x="99" y="54" fill="#4c4975" font-family="sans-serif" font-size="7" font-weight="700">ACTIVITIES</text>
+        <text x="99" y="70" fill="#4c4975" font-family="sans-serif" font-size="13" font-weight="800">28</text>
+
+        <rect x="168" y="42" width="68" height="36" rx="8" fill="#ecfdf5" stroke="#bbf7d0"/>
+        <text x="176" y="54" fill="#166534" font-family="sans-serif" font-size="7" font-weight="700">YTD DONE</text>
+        <text x="176" y="70" fill="#16a34a" font-family="sans-serif" font-size="13" font-weight="800">94%</text>
+
+        <!-- Grouped Bar Preview -->
+        <rect x="14" y="88" width="138" height="66" rx="9" fill="#fafaf9" stroke="#ece6df"/>
+        <rect x="26" y="122" width="10" height="22" rx="3" fill="#4c4975"/>
+        <rect x="38" y="112" width="10" height="32" rx="3" fill="#ea580c"/>
+        <rect x="58" y="116" width="10" height="28" rx="3" fill="#4c4975"/>
+        <rect x="70" y="104" width="10" height="40" rx="3" fill="#ea580c"/>
+        <rect x="90" y="114" width="10" height="30" rx="3" fill="#4c4975"/>
+        <rect x="102" y="100" width="10" height="44" rx="3" fill="#ea580c"/>
+        <rect x="122" y="108" width="10" height="36" rx="3" fill="#4c4975"/>
+
+        <!-- Donut Ring Preview -->
+        <rect x="160" y="88" width="76" height="66" rx="9" fill="#fafaf9" stroke="#ece6df"/>
+        <circle cx="198" cy="121" r="19" fill="none" stroke="#4c4975" stroke-width="8" stroke-dasharray="48 120"/>
+        <circle cx="198" cy="121" r="19" fill="none" stroke="#ea580c" stroke-width="8" stroke-dasharray="42 120" stroke-dashoffset="-48"/>
+        <circle cx="198" cy="121" r="19" fill="none" stroke="#10b981" stroke-width="8" stroke-dasharray="30 120" stroke-dashoffset="-90"/>
       </g>
 
-      <!-- LEFT CARD: School Excel Feedback Tracker -->
-      <g transform="translate(26, 36)">
-        <rect width="196" height="198" rx="12" fill="#1e293b" stroke="#475569" stroke-width="1.2"/>
-        <!-- Excel Green Header Bar -->
-        <rect width="196" height="32" rx="12" fill="#15803d"/>
-        <rect y="18" width="196" height="14" fill="#15803d"/>
-        <circle cx="18" cy="16" r="4" fill="#bbf7d0"/>
-        <text x="30" y="20" fill="#ffffff" font-family="sans-serif" font-size="10.5" font-weight="700">school_feedback.xlsx</text>
-
-        <!-- Simulated Verified Sheet Rows -->
-        <g font-family="sans-serif" font-size="8.5">
-          <rect x="12" y="44" width="172" height="22" rx="4" fill="#0f172a"/>
-          <text x="20" y="58" fill="#94a3b8">Grade III · Robotics</text>
-          <rect x="134" y="48" width="42" height="14" rx="7" fill="#166534"/>
-          <text x="142" y="58" fill="#86efac" font-weight="700">Done ✓</text>
-
-          <rect x="12" y="72" width="172" height="22" rx="4" fill="#0f172a"/>
-          <text x="20" y="86" fill="#94a3b8">Grade V · Science</text>
-          <rect x="134" y="76" width="42" height="14" rx="7" fill="#166534"/>
-          <text x="142" y="86" fill="#86efac" font-weight="700">Done ✓</text>
-
-          <rect x="12" y="100" width="172" height="22" rx="4" fill="#0f172a"/>
-          <text x="20" y="114" fill="#94a3b8">Grade VII · AI &amp; IoT</text>
-          <rect x="134" y="104" width="42" height="14" rx="7" fill="#166534"/>
-          <text x="142" y="114" fill="#86efac" font-weight="700">Done ✓</text>
-
-          <rect x="12" y="128" width="172" height="22" rx="4" fill="#0f172a"/>
-          <text x="20" y="142" fill="#94a3b8">Grade IX · Drones</text>
-          <rect x="134" y="132" width="42" height="14" rx="7" fill="#166534"/>
-          <text x="142" y="142" fill="#86efac" font-weight="700">Done ✓</text>
-        </g>
-
-        <!-- Bottom Status Pill -->
-        <rect x="12" y="162" width="172" height="22" rx="6" fill="#1e3a8a" stroke="#3b82f6" stroke-width="0.8"/>
-        <text x="28" y="176" fill="#dbeafe" font-family="sans-serif" font-size="8.5" font-weight="600">All 7 Grades Validated</text>
+      <!-- Floating Pill Card 1 (Top-Left): Excel Workbook Validated -->
+      <g transform="translate(24, 54)" filter="url(#cardShadow)">
+        <rect width="184" height="52" rx="14" fill="#ffffff" stroke="#f3e8dc"/>
+        <rect x="10" y="10" width="32" height="32" rx="10" fill="#e0f2fe"/>
+        <text x="20" y="31" fill="#0284c7" font-family="sans-serif" font-size="14" font-weight="800">✓</text>
+        <text x="50" y="24" fill="#171821" font-family="sans-serif" font-size="11" font-weight="700">Workbook Validated</text>
+        <text x="50" y="39" fill="#78716c" font-family="sans-serif" font-size="9.5">Grades III–IX · DD/MM/YYYY</text>
       </g>
 
-      <!-- CENTER CONNECTOR: Automated Pipeline Arrow -->
-      <g transform="translate(232, 114)">
-        <circle cx="22" cy="21" r="19" fill="#f59e0b" opacity="0.2"/>
-        <circle cx="22" cy="21" r="14" fill="#f59e0b"/>
-        <path d="M 17 21 L 27 21 M 23 16 L 28 21 L 23 26" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <!-- Floating Pill Card 2 (Top-Right): Completion Rate 94% -->
+      <g transform="translate(396, 36)" filter="url(#cardShadow)">
+        <rect width="182" height="48" rx="14" fill="#ffffff" stroke="#f3e8dc"/>
+        <rect x="10" y="8" width="32" height="32" rx="10" fill="#dcfce7"/>
+        <circle cx="26" cy="24" r="7" fill="none" stroke="#16a34a" stroke-width="2.2"/>
+        <text x="50" y="29" fill="#171821" font-family="sans-serif" font-size="11.5" font-weight="700">Curriculum · 94%</text>
       </g>
 
-      <!-- RIGHT CARD: Executive A3 STEAM Dashboard Preview -->
-      <g transform="translate(286, 24)">
-        <rect width="328" height="222" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
-        <!-- CognoSpace Navy Banner -->
-        <rect width="328" height="34" rx="12" fill="#1f3c68"/>
-        <rect y="20" width="328" height="14" fill="#1f3c68"/>
-        <rect y="32" width="328" height="3" fill="#f58220"/>
-        <text x="14" y="21" fill="#ffffff" font-family="sans-serif" font-size="10.5" font-weight="700">STEAM Delivery Executive Dashboard</text>
-        <rect x="256" y="9" width="58" height="16" rx="8" fill="#f58220"/>
-        <text x="267" y="20" fill="#ffffff" font-family="sans-serif" font-size="8" font-weight="700">A3 PDF</text>
+      <!-- Floating Pill Card 3 (Bottom-Left): Master Sheet Sync -->
+      <g transform="translate(36, 274)" filter="url(#cardShadow)">
+        <rect width="192" height="52" rx="14" fill="#ffffff" stroke="#f3e8dc"/>
+        <rect x="10" y="10" width="32" height="32" rx="10" fill="#ffedd5"/>
+        <text x="20" y="31" fill="#ea580c" font-family="sans-serif" font-size="14" font-weight="800">⇄</text>
+        <text x="50" y="24" fill="#171821" font-family="sans-serif" font-size="11" font-weight="700">Master Sheet Synced</text>
+        <text x="50" y="39" fill="#78716c" font-family="sans-serif" font-size="9.5">Execution Advisor active</text>
+      </g>
 
-        <!-- 3 Mini KPI Cards -->
-        <g transform="translate(14, 44)" font-family="sans-serif">
-          <rect width="94" height="42" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
-          <text x="10" y="16" fill="#64748b" font-size="7.5" font-weight="600">SESSIONS</text>
-          <text x="10" y="33" fill="#1f3c68" font-size="14" font-weight="800">142</text>
-
-          <rect x="103" width="94" height="42" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
-          <text x="113" y="16" fill="#64748b" font-size="7.5" font-weight="600">ACTIVITIES</text>
-          <text x="113" y="33" fill="#f58220" font-size="14" font-weight="800">26</text>
-
-          <rect x="206" width="94" height="42" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
-          <text x="216" y="16" fill="#64748b" font-size="7.5" font-weight="600">COMPLETION</text>
-          <text x="216" y="33" fill="#16a34a" font-size="14" font-weight="800">94%</text>
-        </g>
-
-        <!-- Left Chart Box: Grade-Wise Activities Bar Chart -->
-        <g transform="translate(14, 96)">
-          <rect width="184" height="112" rx="7" fill="#f8fafc" stroke="#e2e8f0"/>
-          <text x="10" y="16" fill="#1f3c68" font-family="sans-serif" font-size="8.5" font-weight="700">Activities Per Grade (III–IX)</text>
-          <!-- Bars -->
-          <rect x="16" y="64" width="12" height="34" rx="2" fill="url(#barBlue)"/>
-          <rect x="30" y="52" width="12" height="46" rx="2" fill="url(#barOrange)"/>
-
-          <rect x="52" y="56" width="12" height="42" rx="2" fill="url(#barBlue)"/>
-          <rect x="66" y="42" width="12" height="56" rx="2" fill="url(#barOrange)"/>
-
-          <rect x="88" y="60" width="12" height="38" rx="2" fill="url(#barBlue)"/>
-          <rect x="102" y="46" width="12" height="52" rx="2" fill="url(#barOrange)"/>
-
-          <rect x="124" y="50" width="12" height="48" rx="2" fill="url(#barBlue)"/>
-          <rect x="138" y="34" width="12" height="64" rx="2" fill="url(#barOrange)"/>
-
-          <line x1="12" y1="98" x2="172" y2="98" stroke="#cbd5e1" stroke-width="1"/>
-        </g>
-
-        <!-- Right Chart Box: Module Distribution Donut -->
-        <g transform="translate(206, 96)">
-          <rect width="108" height="112" rx="7" fill="#f8fafc" stroke="#e2e8f0"/>
-          <text x="10" y="16" fill="#1f3c68" font-family="sans-serif" font-size="8.5" font-weight="700">STEAM Mix</text>
-          <circle cx="54" cy="64" r="26" fill="none" stroke="#1f3c68" stroke-width="11" stroke-dasharray="65 165"/>
-          <circle cx="54" cy="64" r="26" fill="none" stroke="#f58220" stroke-width="11" stroke-dasharray="52 165" stroke-dashoffset="-65"/>
-          <circle cx="54" cy="64" r="26" fill="none" stroke="#38bdf8" stroke-width="11" stroke-dasharray="48 165" stroke-dashoffset="-117"/>
-          <text x="41" y="67" fill="#1f3c68" font-family="sans-serif" font-size="9" font-weight="800">100%</text>
-        </g>
+      <!-- Floating Pill Card 4 (Bottom-Right): A3 Executive PDF -->
+      <g transform="translate(384, 254)" filter="url(#cardShadow)">
+        <rect width="192" height="52" rx="14" fill="#ffffff" stroke="#f3e8dc"/>
+        <rect x="10" y="10" width="32" height="32" rx="10" fill="#fef3c7"/>
+        <text x="19" y="30" fill="#d97706" font-family="sans-serif" font-size="13" font-weight="800">★</text>
+        <text x="50" y="24" fill="#171821" font-family="sans-serif" font-size="11" font-weight="700">A3 Executive PDF</text>
+        <text x="50" y="39" fill="#78716c" font-family="sans-serif" font-size="9.5">1-Click Report + Gallery</text>
       </g>
     </svg>"""
     b64_svg = base64.b64encode(svg_markup.encode("utf-8")).decode("ascii")
-    return f'<img src="data:image/svg+xml;base64,{b64_svg}" alt="CognoSpace STEAM Dashboard" style="width:100%; height:100%; object-fit:cover; display:block;" />'
+    return f'<img src="data:image/svg+xml;base64,{b64_svg}" alt="CognoSpace STEAM Studio" style="width:100%; height:auto; display:block;" />'
 
 
 def enforce_org_login() -> dict[str, str]:
     """
     Requires Google OAuth login and strictly restricts access to official
     organization domain emails (e.g., @cognospace.in).
+    Styled in the warm cream dotted CognoQuest Studio design language.
     """
     if "auth" not in st.secrets:
         return {"email": "local-dev@cognospace.in", "name": "Local Developer", "picture": ""}
@@ -261,9 +226,18 @@ def enforce_org_login() -> dict[str, str]:
 
     if not st.user.is_logged_in:
         hero_visual_html = _build_login_hero_visual()
+        company_logo_path = ROOT / "logos" / "company_logo.png"
+        brand_logo_html = (
+            f'<img src="{path_to_data_uri(company_logo_path)}" alt="CognoSpace" style="height:52px; width:auto; display:block; margin-bottom:1.6rem;" />'
+            if company_logo_path.exists()
+            else '<div style="font-size:1.45rem; font-weight:800; color:#171821; margin-bottom:1.5rem;"><span style="color:#ea580c;">✦</span> CognoSpace</div>'
+        )
+
         st.markdown(
             """
             <style>
+            @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+
             header[data-testid="stHeader"],
             div[data-testid="stToolbar"],
             div[data-testid="stDecoration"] {
@@ -271,160 +245,161 @@ def enforce_org_login() -> dict[str, str]:
             }
             .stApp,
             section[data-testid="stMain"] {
-                background: #f5f4f0 !important;
+                background-color: #fffaf5 !important;
+                background-image:
+                    radial-gradient(circle at 72% 28%, rgba(251, 146, 60, 0.16) 0%, rgba(251, 146, 60, 0) 52%),
+                    radial-gradient(rgba(234, 88, 12, 0.14) 1.15px, transparent 1.15px) !important;
+                background-size: 100% 100%, 24px 24px !important;
+                font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif !important;
                 margin: 0 !important;
                 padding: 0 !important;
             }
             .block-container,
             div[data-testid="stMainBlockContainer"] {
-                padding: 0 !important;
-                margin: 0 !important;
-                max-width: 100% !important;
+                padding: 2.2rem 3.5rem !important;
+                margin: 0 auto !important;
+                max-width: 1320px !important;
             }
-            div[data-testid="stMainBlockContainer"] > div[data-testid="stVerticalBlock"] {
-                gap: 0 !important;
-            }
-            /* Collapse the invisible wrapper around the injected <style> tag so no top white gap appears */
             div[data-testid="stMainBlockContainer"] > div[data-testid="stVerticalBlock"] > div.element-container:first-child {
                 display: none !important;
             }
             div[data-testid="stHorizontalBlock"] {
-                gap: 0 !important;
-                min-height: 100vh !important;
-                align-items: stretch !important;
-            }
-            /* Left column: Deep Space Navy with warm radial amber glow */
-            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child {
-                background:
-                    radial-gradient(circle at 68% 24%, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0.05) 34%, rgba(15, 21, 35, 0) 66%),
-                    linear-gradient(160deg, #0d1322 0%, #11192c 55%, #0b101d 100%) !important;
-                padding: 3.5rem 4rem !important;
-                display: flex !important;
-                flex-direction: column !important;
-                justify-content: center !important;
-                min-height: 100vh !important;
-            }
-            /* Right column: Warm off-white sign-in canvas */
-            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child {
-                background-color: #f5f4f0 !important;
-                padding: 3.5rem 4rem !important;
-                display: flex !important;
-                flex-direction: column !important;
-                justify-content: center !important;
                 align-items: center !important;
-                min-height: 100vh !important;
+                min-height: 88vh !important;
             }
-            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child > div[data-testid="stVerticalBlock"] {
-                max-width: 390px !important;
-                width: 100% !important;
-                margin: 0 auto !important;
-            }
-            .cs-brand-row {
-                display: flex;
+            .cq-pill-eyebrow {
+                display: inline-flex;
                 align-items: center;
                 gap: 8px;
-                font-size: 1.08rem;
-                font-weight: 700;
-                color: #ffffff !important;
-                margin-bottom: 0.45rem;
-            }
-            .cs-brand-spark {
-                color: #f8fafc !important;
-                font-size: 1.15rem;
-            }
-            .cs-brand-accent {
-                color: #f59e0b !important;
-            }
-            .cs-eyebrow {
-                font-size: 0.72rem;
-                font-weight: 700;
-                letter-spacing: 2.2px;
-                text-transform: uppercase;
-                color: #eab308 !important;
-                margin-bottom: 1.65rem;
-            }
-            .cs-hero-title {
-                font-size: clamp(2.1rem, 3.2vw, 3.05rem);
+                background: #ffffff;
+                border: 1px solid #fed7aa;
+                color: #d95d16;
+                padding: 6px 16px;
+                border-radius: 999px;
+                font-size: 0.74rem;
                 font-weight: 800;
-                line-height: 1.12;
-                letter-spacing: -0.03em;
-                color: #ffffff !important;
-                margin: 0 0 1.25rem 0;
-                max-width: 520px;
+                letter-spacing: 0.08em;
+                text-transform: uppercase;
+                box-shadow: 0 2px 10px rgba(234, 88, 12, 0.08);
+                margin-bottom: 1.25rem;
             }
-            .cs-hero-sub {
-                font-size: 0.98rem;
+            .cq-hero-h1 {
+                font-family: 'Plus Jakarta Sans', sans-serif;
+                font-size: clamp(2.25rem, 3.6vw, 3.35rem);
+                font-weight: 800;
+                line-height: 1.1;
+                letter-spacing: -0.035em;
+                color: #171821 !important;
+                margin: 0 0 1.1rem 0;
+            }
+            .cq-orange-word {
+                color: #e86a17 !important;
+                position: relative;
+                display: inline-block;
+            }
+            .cq-orange-word::after {
+                content: "";
+                position: absolute;
+                left: 0;
+                right: 0;
+                bottom: -3px;
+                height: 5px;
+                background: linear-gradient(90deg, #f97316, #ea580c);
+                border-radius: 99px;
+            }
+            .cq-indigo-word {
+                color: #4c4975 !important;
+            }
+            .cq-hero-lead {
+                font-size: 1.02rem;
                 line-height: 1.65;
-                color: #94a3b8 !important;
-                margin: 0 0 2.2rem 0;
-                max-width: 500px;
+                color: #57534e !important;
+                margin: 0 0 1.4rem 0;
+                max-width: 530px;
             }
-            .cs-hero-card {
-                width: 100%;
-                max-width: 520px;
-                height: 235px;
-                border-radius: 18px;
-                overflow: hidden;
-                border: 1px solid rgba(148, 163, 184, 0.22);
-                box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45);
-                background: #090e1a;
+            .cq-hero-lead strong {
+                color: #171821 !important;
+                font-weight: 700;
             }
-            .cs-shield-badge {
-                width: 44px;
-                height: 44px;
-                border-radius: 12px;
-                background: #f5e6cf;
+            .cq-stats-strip {
+                display: flex;
+                align-items: center;
+                gap: 2.2rem;
+                margin-top: 1.2rem;
+                padding-top: 1.1rem;
+                border-top: 1px solid rgba(234, 88, 12, 0.14);
+            }
+            .cq-stat-item {
+                padding-right: 1.8rem;
+                border-right: 1px solid #e7ded5;
+            }
+            .cq-stat-item:last-child {
+                border-right: none;
+            }
+            .cq-stat-num {
+                font-size: 1.65rem;
+                font-weight: 800;
+                color: #171821;
+                line-height: 1.1;
+            }
+            .cq-stat-num.orange {
+                color: #e86a17;
+            }
+            .cq-stat-lbl {
+                font-size: 0.76rem;
+                font-weight: 600;
+                color: #78716c;
+                margin-top: 2px;
+            }
+            .cq-login-card {
+                background: #ffffff;
+                border: 1px solid #f0e4d8;
+                border-radius: 24px;
+                padding: 2.4rem 2.2rem 1.8rem 2.2rem;
+                box-shadow: 0 20px 50px rgba(23, 24, 33, 0.07), 0 4px 14px rgba(234, 88, 12, 0.05);
+                max-width: 420px;
+                margin: 0 auto;
+            }
+            .cq-shield-box {
+                width: 48px;
+                height: 48px;
+                border-radius: 14px;
+                background: #fff3e6;
+                border: 1px solid #fed7aa;
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                margin-bottom: 1.35rem;
+                margin-bottom: 1.25rem;
             }
-            .cs-welcome-title {
-                font-size: 1.85rem;
-                font-weight: 800;
-                color: #18181b !important;
-                letter-spacing: -0.02em;
-                margin: 0 0 0.35rem 0;
+            /* Signature CognoQuest Orange Halo CTA Button on Right Column */
+            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child div.stButton {
+                max-width: 420px;
+                margin: -0.6rem auto 0 auto;
             }
-            .cs-welcome-sub {
-                font-size: 0.92rem;
-                color: #71717a !important;
-                margin: 0 0 1.4rem 0;
-            }
-            /* Crisp white Google card button */
             div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child div.stButton > button {
-                background-color: #ffffff !important;
-                color: #18181b !important;
-                border: 1px solid #e4e4e7 !important;
-                border-radius: 10px !important;
-                padding: 0.72rem 1.25rem !important;
-                font-weight: 600 !important;
-                font-size: 0.95rem !important;
-                box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06) !important;
-                transition: all 0.18s ease !important;
+                background: linear-gradient(180deg, #f2751f 0%, #de5d0b 100%) !important;
+                color: #ffffff !important;
+                border: none !important;
+                border-radius: 16px !important;
+                padding: 0.85rem 1.4rem !important;
+                font-weight: 700 !important;
+                font-size: 0.98rem !important;
+                box-shadow: 0 0 0 6px rgba(234, 88, 12, 0.16), 0 10px 24px rgba(222, 93, 11, 0.28) !important;
+                transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
             }
             div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child div.stButton > button p {
-                color: #18181b !important;
-                font-weight: 600 !important;
+                color: #ffffff !important;
+                font-weight: 700 !important;
+                font-size: 0.96rem !important;
             }
             div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child div.stButton > button:hover {
-                background-color: #fafafa !important;
-                border-color: #cbd5e1 !important;
-                box-shadow: 0 6px 16px rgba(15, 23, 42, 0.09) !important;
-                transform: translateY(-1px);
-            }
-            .cs-signin-footnote {
-                font-size: 0.76rem;
-                line-height: 1.5;
-                color: #71717a !important;
-                text-align: center;
-                margin-top: 1rem;
+                transform: translateY(-2px) !important;
+                box-shadow: 0 0 0 8px rgba(234, 88, 12, 0.22), 0 14px 28px rgba(222, 93, 11, 0.34) !important;
             }
             @media (max-width: 900px) {
-                div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child,
-                div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child {
-                    min-height: auto !important;
-                    padding: 2.2rem 1.5rem !important;
+                .block-container,
+                div[data-testid="stMainBlockContainer"] {
+                    padding: 1.5rem 1.25rem !important;
                 }
             }
             </style>
@@ -432,25 +407,38 @@ def enforce_org_login() -> dict[str, str]:
             unsafe_allow_html=True,
         )
 
-        left_col, right_col = st.columns([1.05, 0.95], gap="small")
+        left_col, right_col = st.columns([1.2, 0.85], gap="large")
 
         with left_col:
             st.markdown(
                 f"""
-                <div style="max-width:540px; margin:0 auto;">
-                    <div class="cs-brand-row">
-                        <span class="cs-brand-spark">✦</span>
-                        <span>STEAM Portal</span>
-                        <span class="cs-brand-accent">CognoSpace</span>
-                    </div>
-                    <div class="cs-eyebrow">ONE-STOP REPORTING PLATFORM</div>
-                    <h1 class="cs-hero-title">Every school docks to one trusted STEAM master.</h1>
-                    <p class="cs-hero-sub">
-                        Monthly Delivery Reports, Curriculum Tracking, Session Validation,
-                        Portal Intelligence, and Cross-School Execution Advisor—assembled module by module.
+                <div>
+                    {brand_logo_html}
+                    <div class="cq-pill-eyebrow">✦ COGNOSPACE ANALYTICS · STEAM STUDIO 3.0</div>
+                    <h1 class="cq-hero-h1">
+                        Turn school trackers into <span class="cq-orange-word">live</span><br>
+                        STEAM <span class="cq-indigo-word">Dashboards</span>.
+                    </h1>
+                    <p class="cq-hero-lead">
+                        <strong>Validate Excel logs</strong>, explore <strong>interactive grade analytics</strong>,
+                        and export executive <strong>A3 PDF reports</strong> synced to one master curriculum.
                     </p>
-                    <div class="cs-hero-card">
+                    <div style="max-width:560px;">
                         {hero_visual_html}
+                    </div>
+                    <div class="cq-stats-strip">
+                        <div class="cq-stat-item">
+                            <div class="cq-stat-num orange">200+</div>
+                            <div class="cq-stat-lbl">Partner Schools</div>
+                        </div>
+                        <div class="cq-stat-item">
+                            <div class="cq-stat-num">650+</div>
+                            <div class="cq-stat-lbl">STEAM Activities</div>
+                        </div>
+                        <div class="cq-stat-item">
+                            <div class="cq-stat-num">1-Click</div>
+                            <div class="cq-stat-lbl">A3 Executive PDF</div>
+                        </div>
                     </div>
                 </div>
                 """,
@@ -459,30 +447,36 @@ def enforce_org_login() -> dict[str, str]:
 
         with right_col:
             st.markdown(
-                """
-                <div>
-                    <div class="cs-shield-badge">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                f"""
+                <div class="cq-login-card">
+                    <div class="cq-shield-box">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ea580c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
                             <path d="m9 12 2 2 4-4"/>
                         </svg>
                     </div>
-                    <h2 class="cs-welcome-title">Welcome aboard</h2>
-                    <p class="cs-welcome-sub">Use your CognoSpace Google Workspace account.</p>
+                    <div style="display:inline-block; background:#171821; color:#ffffff; font-size:0.7rem; font-weight:700; padding:4px 11px; border-radius:999px; margin-bottom:0.8rem; letter-spacing:0.04em;">
+                        EDUCATOR WORKSPACE
+                    </div>
+                    <h2 style="font-size:1.75rem; font-weight:800; color:#171821; margin:0 0 0.4rem 0; letter-spacing:-0.025em;">
+                        Welcome aboard
+                    </h2>
+                    <p style="font-size:0.92rem; color:#78716c; line-height:1.55; margin:0 0 1.4rem 0;">
+                        Sign in with your verified <strong>@{allowed_domain}</strong> Google Workspace account to launch the studio.
+                    </p>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
             st.button(
-                "Continue with Google",
+                "Continue with Google  →",
                 on_click=st.login,
                 use_container_width=True,
             )
             st.markdown(
                 f"""
-                <div class="cs-signin-footnote">
-                    Verified <strong>@{allowed_domain}</strong> accounts can generate school dashboards
-                    and sync curriculum metrics.
+                <div style="max-width:400px; margin:1.1rem auto 0 auto; text-align:center; font-size:0.76rem; color:#78716c; line-height:1.5;">
+                    Restricted to authorized <strong>@{allowed_domain}</strong> educators &amp; academic leads.
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -509,156 +503,383 @@ def enforce_org_login() -> dict[str, str]:
 
 current_user = enforce_org_login()
 
-# ── Official CognoSpace Styling ──
+# ── CognoQuest Studio-Inspired Design System ──
 st.markdown(
     """
     <style>
-    /* Interactive Account Popover Chip in Top Bar */
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+
+    header[data-testid="stHeader"] {
+        background: transparent !important;
+        height: 0.5rem !important;
+    }
+    div[data-testid="stDecoration"] {
+        display: none !important;
+    }
+
+    /* Warm Cream Micro-Dot Canvas (CognoQuest Signature Background) */
+    .stApp {
+        background-color: #fffaf5 !important;
+        background-image:
+            radial-gradient(circle at 85% 14%, rgba(251, 146, 60, 0.14) 0%, rgba(251, 146, 60, 0) 46%),
+            radial-gradient(rgba(232, 106, 23, 0.13) 1.1px, transparent 1.1px) !important;
+        background-size: 100% 100%, 24px 24px !important;
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif !important;
+        color: #171821 !important;
+    }
+
+    div[data-testid="stMainBlockContainer"] {
+        padding-top: 1.4rem !important;
+        padding-bottom: 3rem !important;
+        max-width: 1340px !important;
+    }
+
+    h1, h2, h3, h4, h5 {
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        color: #171821 !important;
+        letter-spacing: -0.025em !important;
+    }
+
+    /* Top Account Popover Trigger: Dark Charcoal Pill like 'User mode ->' in CognoQuest */
     div[data-testid="stPopover"] > button {
-        background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%) !important;
-        color: #1f3c68 !important;
-        border: 1.5px solid #cbd5e1 !important;
+        background: #171821 !important;
+        color: #ffffff !important;
+        border: 1.5px solid #171821 !important;
         border-radius: 999px !important;
-        padding: 0.42rem 1.1rem !important;
+        padding: 0.46rem 1.15rem !important;
         font-weight: 700 !important;
-        font-size: 0.86rem !important;
-        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06) !important;
+        font-size: 0.84rem !important;
+        box-shadow: 0 4px 14px rgba(23, 24, 33, 0.14) !important;
         transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
     }
+    div[data-testid="stPopover"] > button p,
+    div[data-testid="stPopover"] > button span {
+        color: #ffffff !important;
+    }
     div[data-testid="stPopover"] > button:hover {
-        background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%) !important;
-        color: #c2410c !important;
-        border-color: #f58220 !important;
-        box-shadow: 0 6px 16px rgba(245, 130, 32, 0.22) !important;
+        background: #e86a17 !important;
+        border-color: #e86a17 !important;
+        box-shadow: 0 0 0 4px rgba(232, 106, 23, 0.18), 0 8px 20px rgba(232, 106, 23, 0.28) !important;
         transform: translateY(-1px) !important;
     }
-    .main-header {
-        background: linear-gradient(135deg, #1f3c68 0%, #2b4c7e 52%, #385e96 100%);
-        padding: 1.25rem 2rem;
-        border-radius: 14px;
-        color: #ffffff;
-        margin-bottom: 1.4rem;
-        border-bottom: 4px solid #f58220;
-        box-shadow: 0 8px 24px rgba(20, 40, 75, 0.18);
+
+    /* Studio Hero Card */
+    .cq-studio-hero {
+        background: rgba(255, 255, 255, 0.88);
+        backdrop-filter: blur(12px);
+        border: 1px solid #f1e4d6;
+        border-radius: 24px;
+        padding: 1.65rem 2.2rem;
+        margin-bottom: 1.35rem;
+        box-shadow: 0 12px 34px rgba(23, 24, 33, 0.045), 0 2px 8px rgba(234, 88, 12, 0.04);
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 1.75rem;
         flex-wrap: wrap;
     }
-    .header-left {
-        display: flex;
-        align-items: center;
-        gap: 1.6rem;
-    }
-    .header-logo-link {
-        display: flex;
-        align-items: center;
-        text-decoration: none;
-        padding: 4px 2px;
-        transition: transform 0.2s ease, opacity 0.2s ease;
-    }
-    .header-logo-link:hover {
-        transform: scale(1.03);
-        opacity: 0.95;
-    }
-    .header-logo-link img {
-        width: 225px;
-        height: auto;
-        display: block;
-        filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.28));
-    }
-    .header-divider {
-        width: 2px;
-        height: 54px;
-        background: linear-gradient(
-            180deg,
-            rgba(255, 255, 255, 0.05) 0%,
-            rgba(255, 255, 255, 0.42) 50%,
-            rgba(255, 255, 255, 0.05) 100%
-        );
-        border-radius: 2px;
-        flex-shrink: 0;
-    }
-    .header-title-wrap {
+    .cq-hero-left {
         display: flex;
         flex-direction: column;
-        justify-content: center;
+        gap: 0.45rem;
+        max-width: 720px;
     }
-    .header-eyebrow {
+    .cq-eyebrow-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        width: fit-content;
+        background: #fff9f2;
+        border: 1px solid #fed7aa;
+        color: #d95d16;
+        padding: 4px 14px;
+        border-radius: 999px;
         font-size: 0.72rem;
-        font-weight: 700;
-        letter-spacing: 1.6px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
         text-transform: uppercase;
-        color: #cfe0f5;
-        margin-bottom: 3px;
     }
-    .main-header h1 {
-        color: #ff9a56;
+    .cq-studio-title {
+        font-size: clamp(1.65rem, 2.4vw, 2.2rem);
+        font-weight: 800;
+        line-height: 1.16;
+        color: #171821;
         margin: 0;
-        font-size: 1.85rem;
-        font-weight: 700;
-        line-height: 1.15;
-        letter-spacing: -0.3px;
+        letter-spacing: -0.03em;
     }
-    .step-badge {
-        background-color: #2b4c7e;
-        color: #ff9a56;
-        padding: 4px 12px;
-        border-radius: 20px;
-        font-weight: 700;
-        font-size: 0.82rem;
+    .cq-highlight-orange {
+        color: #e86a17;
+        position: relative;
         display: inline-block;
-        margin-bottom: 0.4rem;
     }
-    .info-card {
-        background-color: #f8fafc;
-        color: #1a2b3c !important;
-        border-left: 4px solid #2b4c7e;
-        padding: 1rem 1.2rem;
+    .cq-highlight-orange::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: -2px;
+        height: 4px;
+        background: linear-gradient(90deg, #f97316, #ea580c);
+        border-radius: 99px;
+    }
+    .cq-highlight-indigo {
+        color: #4c4975;
+    }
+    .cq-studio-sub {
+        font-size: 0.92rem;
+        color: #57534e;
+        margin: 0.15rem 0 0 0;
+        line-height: 1.5;
+    }
+    .cq-feature-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+    }
+    .cq-fchip {
+        background: #ffffff;
+        border: 1px solid #efe5da;
+        border-radius: 14px;
+        padding: 8px 13px;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        box-shadow: 0 4px 12px rgba(23, 24, 33, 0.04);
+    }
+    .cq-fchip-icon {
+        width: 28px;
+        height: 28px;
         border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.85rem;
+        font-weight: 800;
+        flex-shrink: 0;
+    }
+    .cq-fchip-txt {
+        display: flex;
+        flex-direction: column;
+        line-height: 1.2;
+    }
+    .cq-fchip-title {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #171821;
+    }
+    .cq-fchip-sub {
+        font-size: 0.68rem;
+        color: #78716c;
+    }
+
+    /* Segmented Floating Pill Navigation Tabs */
+    div[data-testid="stTabs"] [data-baseweb="tab-list"] {
+        background: #ffffff !important;
+        border: 1px solid #efe4d7 !important;
+        border-radius: 18px !important;
+        padding: 6px 8px !important;
+        gap: 6px !important;
+        box-shadow: 0 6px 20px rgba(23, 24, 33, 0.04) !important;
+        margin-bottom: 1.2rem !important;
+    }
+    div[data-testid="stTabs"] [data-baseweb="tab-highlight"],
+    div[data-testid="stTabs"] [data-baseweb="tab-border"] {
+        display: none !important;
+    }
+    div[data-testid="stTabs"] button[role="tab"] {
+        border-radius: 12px !important;
+        padding: 0.55rem 1.05rem !important;
+        font-weight: 700 !important;
+        font-size: 0.88rem !important;
+        color: #57534e !important;
+        background: transparent !important;
+        border: none !important;
+        transition: all 0.18s ease !important;
+    }
+    div[data-testid="stTabs"] button[role="tab"]:hover {
+        color: #e86a17 !important;
+        background: #fff8f1 !important;
+    }
+    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+        background: linear-gradient(180deg, #ef741d 0%, #dc5f0d 100%) !important;
+        color: #ffffff !important;
+        box-shadow: 0 4px 12px rgba(220, 95, 13, 0.25) !important;
+    }
+    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] p {
+        color: #ffffff !important;
+        font-weight: 700 !important;
+    }
+
+    /* Step Badges (CognoQuest White & Apricot Eyebrow Pill) */
+    .step-badge {
+        background-color: #fff9f2;
+        color: #d95d16;
+        border: 1px solid #fed7aa;
+        padding: 5px 14px;
+        border-radius: 999px;
+        font-weight: 800;
+        font-size: 0.73rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        box-shadow: 0 2px 8px rgba(234, 88, 12, 0.07);
+        margin-bottom: 0.45rem;
+    }
+    .step-badge::before {
+        content: "✦";
+        color: #ea580c;
+    }
+
+    /* Tactile Primary CTA Buttons (Signature Orange + Peach Halo) */
+    div.stButton > button[kind="primary"],
+    div.stDownloadButton > button[kind="primary"] {
+        background: linear-gradient(180deg, #f2751f 0%, #dc5e0c 100%) !important;
+        color: #ffffff !important;
+        border: none !important;
+        border-radius: 16px !important;
+        padding: 0.78rem 1.45rem !important;
+        font-weight: 700 !important;
+        font-size: 0.96rem !important;
+        box-shadow: 0 0 0 5px rgba(234, 88, 12, 0.15), 0 8px 22px rgba(220, 94, 12, 0.26) !important;
+        transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    }
+    div.stButton > button[kind="primary"] p,
+    div.stDownloadButton > button[kind="primary"] p {
+        color: #ffffff !important;
+        font-weight: 700 !important;
+    }
+    div.stButton > button[kind="primary"]:hover:not(:disabled),
+    div.stDownloadButton > button[kind="primary"]:hover:not(:disabled) {
+        transform: translateY(-2px) !important;
+        box-shadow: 0 0 0 7px rgba(234, 88, 12, 0.22), 0 12px 26px rgba(220, 94, 12, 0.34) !important;
+    }
+    div.stDownloadButton > button:disabled {
+        background: #e7e5e4 !important;
+        color: #78716c !important;
+        box-shadow: none !important;
+    }
+
+    /* Tactile Secondary Card Buttons */
+    div.stButton > button[kind="secondary"],
+    div.stDownloadButton > button[kind="secondary"] {
+        background: #ffffff !important;
+        color: #171821 !important;
+        border: 1px solid #e7ded4 !important;
+        border-radius: 14px !important;
+        padding: 0.58rem 1.1rem !important;
+        font-weight: 700 !important;
+        box-shadow: 0 3px 10px rgba(23, 24, 33, 0.04) !important;
+        transition: all 0.18s ease !important;
+    }
+    div.stButton > button[kind="secondary"]:hover,
+    div.stDownloadButton > button[kind="secondary"]:hover {
+        border-color: #f59e0b !important;
+        background: #fffaf4 !important;
+        color: #d95d16 !important;
+        transform: translateY(-1px) !important;
+        box-shadow: 0 6px 16px rgba(234, 88, 12, 0.1) !important;
+    }
+
+    /* Floating White KPI Metric Cards */
+    div[data-testid="stMetric"] {
+        background: #ffffff !important;
+        border: 1px solid #efe4d8 !important;
+        border-radius: 18px !important;
+        padding: 1rem 1.15rem !important;
+        box-shadow: 0 6px 20px rgba(23, 24, 33, 0.04) !important;
+        transition: transform 0.18s ease, box-shadow 0.18s ease !important;
+    }
+    div[data-testid="stMetric"]:hover {
+        transform: translateY(-2px);
+        border-color: #fed7aa !important;
+        box-shadow: 0 10px 26px rgba(234, 88, 12, 0.09) !important;
+    }
+    div[data-testid="stMetricValue"] {
+        color: #171821 !important;
+        font-weight: 800 !important;
+    }
+    div[data-testid="stMetricLabel"] p {
+        color: #57534e !important;
+        font-weight: 700 !important;
+    }
+
+    /* Styled File Uploaders, Expanders & Bordered Studio Cards */
+    div[data-testid="stFileUploader"] section {
+        background: #fffcf9 !important;
+        border: 1.5px dashed #f3c697 !important;
+        border-radius: 16px !important;
+    }
+    div[data-testid="stExpander"] {
+        background: #ffffff !important;
+        border: 1px solid #efe4d8 !important;
+        border-radius: 16px !important;
+        box-shadow: 0 4px 14px rgba(23, 24, 33, 0.03) !important;
+    }
+    div[data-testid="stVerticalBlockBorderWrapper"] {
+        background: #ffffff !important;
+        border: 1px solid #efe4d8 !important;
+        border-radius: 20px !important;
+        padding: 1.25rem 1.4rem !important;
+        box-shadow: 0 8px 24px rgba(23, 24, 33, 0.035) !important;
+    }
+
+    /* Info & Advisor Cards */
+    .info-card {
+        background-color: #ffffff;
+        color: #171821 !important;
+        border: 1px solid #efe4d8;
+        border-left: 4px solid #4c4975;
+        padding: 1rem 1.25rem;
+        border-radius: 14px;
         margin-bottom: 1rem;
+        box-shadow: 0 4px 14px rgba(23, 24, 33, 0.035);
     }
     .info-card strong {
-        color: #0b2d52 !important;
+        color: #171821 !important;
     }
     .advisor-card {
-        background-color: #f8fafc;
-        color: #1a2b3c !important;
-        border-left: 4px solid #f58220;
-        padding: 1rem 1.2rem;
-        border-radius: 8px;
+        background-color: #ffffff;
+        color: #171821 !important;
+        border: 1px solid #fed7aa;
+        border-left: 4px solid #e86a17;
+        padding: 1rem 1.25rem;
+        border-radius: 14px;
         margin-bottom: 0.9rem;
+        box-shadow: 0 4px 14px rgba(234, 88, 12, 0.05);
     }
     .advisor-card strong {
-        color: #0b2d52 !important;
+        color: #c2410c !important;
     }
     .draft-banner {
-        background: #fffbeb;
-        border: 1.5px dashed #f59e0b;
-        color: #92400e;
-        padding: 8px 14px;
-        border-radius: 8px;
-        font-weight: 600;
+        background: #fff7ed;
+        border: 1.5px dashed #f97316;
+        color: #9a3412;
+        padding: 10px 16px;
+        border-radius: 12px;
+        font-weight: 700;
         font-size: 0.88rem;
-        margin-bottom: 8px;
+        margin-bottom: 10px;
         text-align: center;
     }
     .footer-box {
         text-align: center;
-        padding: 1.2rem;
-        margin-top: 2.5rem;
-        border-top: 1px solid #e0e8f0;
-        color: #5a6b7d;
-        font-size: 0.9rem;
+        padding: 1.4rem;
+        margin-top: 2.8rem;
+        border-top: 1px solid #ece2d8;
+        color: #57534e;
+        font-size: 0.88rem;
     }
     .footer-box a {
-        color: #2b4c7e;
-        font-weight: 600;
+        color: #4c4975;
+        font-weight: 700;
         text-decoration: none;
         margin: 0 12px;
+        transition: color 0.15s ease;
     }
-    .footer-box a:hover { color: #f58220; }
+    .footer-box a:hover { color: #e86a17; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -830,8 +1051,9 @@ def render_scaled_html_preview(raw_html: str, preview_height: int = 820) -> None
       * {{ box-sizing: border-box; }}
       html, body {{
         margin: 0;
-        padding: 10px;
-        background: #1e293b;
+        padding: 12px;
+        background: #171821;
+        border-radius: 16px;
         width: 100%;
         overflow-x: auto;
         overflow-y: hidden;
@@ -839,8 +1061,8 @@ def render_scaled_html_preview(raw_html: str, preview_height: int = 820) -> None
       #preview-outer {{
         margin: 0 auto;
         overflow: hidden;
-        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-        border-radius: 6px;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+        border-radius: 8px;
         background: #ffffff;
       }}
       #preview-stage {{
@@ -878,7 +1100,7 @@ def render_scaled_html_preview(raw_html: str, preview_height: int = 820) -> None
           outer.style.width = scaledW + "px";
           outer.style.height = scaledH + "px";
           stage.style.transform = "scale(" + scale + ")";
-          document.body.style.height = (scaledH + 20) + "px";
+          document.body.style.height = (scaledH + 24) + "px";
         }}
         window.addEventListener("resize", fitPreview);
         fitPreview();
@@ -1410,7 +1632,7 @@ def build_validation_errors_excel(
         df_errs.to_excel(writer, sheet_name="Errors_To_Fix", index=False)
         ws = writer.sheets["Errors_To_Fix"]
 
-        header_fill = PatternFill(start_color="1F3C68", end_color="1F3C68", fill_type="solid")
+        header_fill = PatternFill(start_color="171821", end_color="171821", fill_type="solid")
         header_font = Font(color="FFFFFF", bold=True)
         for col_idx in range(1, len(df_errs.columns) + 1):
             cell = ws.cell(row=1, column=col_idx)
@@ -1580,33 +1802,51 @@ if not draft_id:
     draft_id = uuid.uuid4().hex[:12]
 draft_dir = _get_draft_dir(draft_id)
 
-# ── Interactive Educator Profile & Sign-Out Popover Bar ──
-if "auth" in st.secrets:
-    initials = "".join(part[0] for part in current_user["name"].split()[:2]).upper() or "CS"
-    first_name = current_user["name"].split()[0] if current_user["name"].split() else "Educator"
-    avatar_html = (
-        f'<img src="{current_user["picture"]}" alt="{initials}" '
-        f'style="width:40px; height:40px; border-radius:50%; object-fit:cover; border:2px solid #f58220; flex-shrink:0;" />'
-        if current_user.get("picture")
-        else f"""<div style="width:40px; height:40px; border-radius:50%;
-                    background:linear-gradient(135deg, #1f3c68, #385e96);
-                    color:#ff9a56; font-weight:800; font-size:0.95rem;
-                    display:flex; align-items:center; justify-content:center;
-                    border:2px solid #f58220; flex-shrink:0;">{initials}</div>"""
-    )
-    _, right_bar = st.columns([4.1, 1.9])
-    with right_bar:
-        with st.popover(f"🟢 {first_name}  ·  👨‍🏫 Educator  ·  Account", use_container_width=True):
+# ── Top CognoQuest-Style Studio Navbar (Official Logo Left + Charcoal Mode/Account Pill Right) ──
+company_logo_file = ROOT / "logos" / "company_logo.png"
+nav_left, nav_right = st.columns([4.1, 1.9], vertical_alignment="center")
+
+with nav_left:
+    if company_logo_file.exists():
+        logo_uri = path_to_data_uri(company_logo_file)
+        st.markdown(
+            f'<a href="https://cognospace.in" target="_blank" title="Visit CognoSpace Official Website" '
+            f'style="display:inline-flex; align-items:center; text-decoration:none;">'
+            f'<img src="{logo_uri}" alt="CognoSpace Experiential Learning" style="height:50px; width:auto; display:block;" />'
+            f'</a>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            '<div style="font-size:1.35rem; font-weight:800; color:#171821;"><span style="color:#e86a17;">✦</span> CognoSpace <span style="font-size:0.82rem; font-weight:600; color:#78716c;">Experiential Learning</span></div>',
+            unsafe_allow_html=True,
+        )
+
+with nav_right:
+    if "auth" in st.secrets:
+        initials = "".join(part[0] for part in current_user["name"].split()[:2]).upper() or "CS"
+        first_name = current_user["name"].split()[0] if current_user["name"].split() else "Educator"
+        avatar_html = (
+            f'<img src="{current_user["picture"]}" alt="{initials}" '
+            f'style="width:40px; height:40px; border-radius:50%; object-fit:cover; border:2px solid #e86a17; flex-shrink:0;" />'
+            if current_user.get("picture")
+            else f"""<div style="width:40px; height:40px; border-radius:50%;
+                        background:linear-gradient(135deg, #171821, #4c4975);
+                        color:#ff9a56; font-weight:800; font-size:0.95rem;
+                        display:flex; align-items:center; justify-content:center;
+                        border:2px solid #e86a17; flex-shrink:0;">{initials}</div>"""
+        )
+        with st.popover(f"🟢 {first_name}  ·  Educator  →", use_container_width=True):
             st.markdown(
                 f"""
-                <div style="padding:4px 2px 10px 2px; border-bottom:1px solid #e2e8f0; margin-bottom:10px;">
+                <div style="padding:4px 2px 10px 2px; border-bottom:1px solid #efe4d8; margin-bottom:10px;">
                     <div style="display:flex; align-items:center; gap:10px;">
                         {avatar_html}
                         <div style="overflow:hidden;">
-                            <div style="font-weight:700; color:#0f172a; font-size:0.92rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                            <div style="font-weight:700; color:#171821; font-size:0.92rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                                 {current_user['name']}
                             </div>
-                            <div style="color:#475569; font-size:0.78rem; font-family:monospace;">
+                            <div style="color:#57534e; font-size:0.78rem; font-family:monospace;">
                                 {current_user['email']}
                             </div>
                         </div>
@@ -1621,34 +1861,52 @@ if "auth" in st.secrets:
                 unsafe_allow_html=True,
             )
             st.button(
-                "Sign Out of Portal",
+                "Sign Out of Studio",
                 icon=":material/logout:",
                 on_click=st.logout,
                 type="primary",
                 use_container_width=True,
             )
+    else:
+        st.markdown(
+            '<div style="text-align:right;"><span style="display:inline-flex; align-items:center; gap:8px; background:#171821; color:#ffffff; padding:8px 18px; border-radius:999px; font-size:0.82rem; font-weight:700; box-shadow:0 4px 12px rgba(23,24,33,0.12);">✦ Educator Studio  →</span></div>',
+            unsafe_allow_html=True,
+        )
 
-# ── Top Official Header (Unified Single-Banner Design) ──
-company_logo_file = ROOT / "logos" / "company_logo.png"
-logo_html = ""
-if company_logo_file.exists():
-    logo_uri = path_to_data_uri(company_logo_file)
-    logo_html = (
-        f'<a href="https://cognospace.in" target="_blank" class="header-logo-link" '
-        f'title="Visit CognoSpace Official Website">'
-        f'<img src="{logo_uri}" alt="CognoSpace Experiential Learning" />'
-        f'</a>'
-        f'<div class="header-divider"></div>'
-    )
-
+# ── CognoQuest-Inspired Studio Hero Banner ──
 st.markdown(
-    f"""
-    <div class="main-header">
-        <div class="header-left">
-            {logo_html}
-            <div class="header-title-wrap">
-                <span class="header-eyebrow">Official School Analytics Portal</span>
-                <h1>Monthly STEAM Delivery Dashboard Generator</h1>
+    """
+    <div class="cq-studio-hero" style="margin-top:0.8rem;">
+        <div class="cq-hero-left">
+            <div class="cq-eyebrow-pill">✦ COGNOSPACE ANALYTICS · STEAM STUDIO 3.0</div>
+            <h1 class="cq-studio-title">
+                Monthly STEAM <span class="cq-highlight-orange">Delivery</span> Dashboard <span class="cq-highlight-indigo">Studio</span>.
+            </h1>
+            <p class="cq-studio-sub">
+                <strong>Validate school trackers</strong>, explore <strong>live interactive metrics</strong>, and export <strong>A3 Executive PDFs</strong> synced to one master curriculum.
+            </p>
+        </div>
+        <div class="cq-feature-chips">
+            <div class="cq-fchip">
+                <div class="cq-fchip-icon" style="background:#dcfce7; color:#16a34a;">✓</div>
+                <div class="cq-fchip-txt">
+                    <span class="cq-fchip-title">Smart Validator</span>
+                    <span class="cq-fchip-sub">Dates &amp; Spellings</span>
+                </div>
+            </div>
+            <div class="cq-fchip">
+                <div class="cq-fchip-icon" style="background:#ffedd5; color:#ea580c;">◈</div>
+                <div class="cq-fchip-txt">
+                    <span class="cq-fchip-title">Live Studio</span>
+                    <span class="cq-fchip-sub">Interactive Charts</span>
+                </div>
+            </div>
+            <div class="cq-fchip">
+                <div class="cq-fchip-icon" style="background:#ede9fe; color:#4c4975;">★</div>
+                <div class="cq-fchip-txt">
+                    <span class="cq-fchip-title">A3 Executive PDF</span>
+                    <span class="cq-fchip-sub">Report + Gallery</span>
+                </div>
             </div>
         </div>
     </div>
@@ -1656,7 +1914,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ── Main Navigation Tabs ──
+# ── Main Segmented Pill Navigation Tabs ──
 tab_generate, tab_live, tab_advisor, tab_guide, tab_about = st.tabs([
     "📊 Generate Monthly Report",
     "📈 Live Interactive Analytics",
@@ -1669,64 +1927,65 @@ tab_generate, tab_live, tab_advisor, tab_guide, tab_about = st.tabs([
 # TAB 1: REPORT GENERATOR
 # ══════════════════════════════════════════════════════════════
 with tab_generate:
-    st.markdown('<div class="step-badge">STEP 1 OF 3</div>', unsafe_allow_html=True)
-    st.subheader("Enter School & Reporting Period Details")
+    with st.container(border=True):
+        st.markdown('<div class="step-badge">STEP 01 OF 03 · SCHOOL &amp; REPORTING PERIOD</div>', unsafe_allow_html=True)
+        st.subheader("Enter School & Reporting Period Details")
 
-    default_school = qp.get("school", "")
-    default_loc = qp.get("loc", "")
-    default_ay = qp.get("ay", "2026-27")
+        default_school = qp.get("school", "")
+        default_loc = qp.get("loc", "")
+        default_ay = qp.get("ay", "2026-27")
 
-    try:
-        default_from = datetime.date.fromisoformat(qp.get("from", "2026-10-01"))
-    except ValueError:
-        default_from = datetime.date(2026, 10, 1)
+        try:
+            default_from = datetime.date.fromisoformat(qp.get("from", "2026-10-01"))
+        except ValueError:
+            default_from = datetime.date(2026, 10, 1)
 
-    try:
-        default_to = datetime.date.fromisoformat(qp.get("to", "2026-10-31"))
-    except ValueError:
-        default_to = datetime.date(2026, 10, 31)
+        try:
+            default_to = datetime.date.fromisoformat(qp.get("to", "2026-10-31"))
+        except ValueError:
+            default_to = datetime.date(2026, 10, 31)
 
-    ay_options = [f"{y}-{str(y + 1)[-2:]}" for y in range(2023, 2033)]
+        ay_options = [f"{y}-{str(y + 1)[-2:]}" for y in range(2023, 2033)]
 
-    r1_c1, r1_c2, r1_c3 = st.columns(3)
-    with r1_c1:
-        school_name = st.text_input(
-            "School Name (Enter Complete Name) *",
-            value=default_school,
-            placeholder="e.g., Accord School",
-            help="Enter the full official name of the school as it should appear on the report header.",
-        )
-    with r1_c2:
-        ay_idx = ay_options.index(default_ay) if default_ay in ay_options else ay_options.index("2026-27")
-        academic_year = st.selectbox(
-            "Academic Year *",
-            ay_options,
-            index=ay_idx,
-            help="Select the current academic session (e.g., 2026-27). Must match the dates in your Excel file.",
-        )
-    with r1_c3:
-        school_location = st.text_input(
-            "City / Location *",
-            value=default_loc,
-            placeholder="e.g., Tirupati",
-            help="Enter the city or town where the school campus is located.",
-        )
+        r1_c1, r1_c2, r1_c3 = st.columns(3)
+        with r1_c1:
+            school_name = st.text_input(
+                "School Name (Enter Complete Name) *",
+                value=default_school,
+                placeholder="e.g., Accord School",
+                help="Enter the full official name of the school as it should appear on the report header.",
+            )
+        with r1_c2:
+            ay_idx = ay_options.index(default_ay) if default_ay in ay_options else ay_options.index("2026-27")
+            academic_year = st.selectbox(
+                "Academic Year *",
+                ay_options,
+                index=ay_idx,
+                help="Select the current academic session (e.g., 2026-27). Must match the dates in your Excel file.",
+            )
+        with r1_c3:
+            school_location = st.text_input(
+                "City / Location *",
+                value=default_loc,
+                placeholder="e.g., Tirupati",
+                help="Enter the city or town where the school campus is located.",
+            )
 
-    r2_c1, r2_c2 = st.columns(2)
-    with r2_c1:
-        date_from = st.date_input(
-            "Report Start Date *",
-            value=default_from,
-            format="DD/MM/YYYY",
-            help="Select the first day of the reporting month (e.g., 01/10/2026). Must be in the same month as Report End Date.",
-        )
-    with r2_c2:
-        date_to = st.date_input(
-            "Report End Date *",
-            value=default_to,
-            format="DD/MM/YYYY",
-            help="Select the last day of the same reporting month (e.g., 31/10/2026). YTD totals from the start of the academic year are calculated automatically.",
-        )
+        r2_c1, r2_c2 = st.columns(2)
+        with r2_c1:
+            date_from = st.date_input(
+                "Report Start Date *",
+                value=default_from,
+                format="DD/MM/YYYY",
+                help="Select the first day of the reporting month (e.g., 01/10/2026). Must be in the same month as Report End Date.",
+            )
+        with r2_c2:
+            date_to = st.date_input(
+                "Report End Date *",
+                value=default_to,
+                format="DD/MM/YYYY",
+                help="Select the last day of the same reporting month (e.g., 31/10/2026). YTD totals from the start of the academic year are calculated automatically.",
+            )
 
     desired_qp = {
         "draft": draft_id,
@@ -1739,420 +1998,421 @@ with tab_generate:
     if any(qp.get(k) != v for k, v in desired_qp.items()):
         st.query_params.update(desired_qp)
 
-    st.divider()
-    st.markdown('<div class="step-badge">STEP 2 OF 3</div>', unsafe_allow_html=True)
-    hdr_s2_c1, hdr_s2_c2 = st.columns([4, 1])
-    with hdr_s2_c1:
-        st.subheader("Upload School Feedback Sheet & School Logo (Both Required)")
-    with hdr_s2_c2:
-        if st.button("🗑️ Clear Saved Draft", help="Clear cached Excel, Logo & Photos to start fresh for a new school"):
-            shutil.rmtree(draft_dir, ignore_errors=True)
-            for k_clear in ("generated_report", "validation_report", "confirm_report_accuracy"):
-                st.session_state.pop(k_clear, None)
-            new_draft_id = uuid.uuid4().hex[:12]
-            st.query_params["draft"] = new_draft_id
-            st.rerun()
+    with st.container(border=True):
+        st.markdown('<div class="step-badge">STEP 02 OF 03 · WORKBOOK &amp; SCHOOL BRANDING</div>', unsafe_allow_html=True)
+        hdr_s2_c1, hdr_s2_c2 = st.columns([4, 1])
+        with hdr_s2_c1:
+            st.subheader("Upload School Feedback Sheet & School Logo (Both Required)")
+        with hdr_s2_c2:
+            if st.button("🗑️ Clear Saved Draft", help="Clear cached Excel, Logo & Photos to start fresh for a new school", use_container_width=True):
+                shutil.rmtree(draft_dir, ignore_errors=True)
+                for k_clear in ("generated_report", "validation_report", "confirm_report_accuracy"):
+                    st.session_state.pop(k_clear, None)
+                new_draft_id = uuid.uuid4().hex[:12]
+                st.query_params["draft"] = new_draft_id
+                st.rerun()
 
-    u1, u2 = st.columns(2)
-    with u1:
-        st.markdown(
-            '<div style="font-size:14px; font-weight:400; margin-bottom:4px; line-height:1.6;">'
-            'Upload School Feedback Excel File (.xlsx) * &nbsp;'
-            '<a href="https://docs.google.com/spreadsheets/d/1YOnDowKinbzM5nH7ko-Vxn9M-ueFVyIl_dwUYRD0Cko/edit?usp=drive_link" target="_blank" '
-            'style="font-size:13px; color:#3898EC; text-decoration:underline; font-weight:600;">'
-            '📎 View Reference Format Sheet</a>'
-            '</div>',
-            unsafe_allow_html=True,
-        )
-        uploaded_excel = st.file_uploader(
-            "Upload School Feedback Excel File (.xlsx) *",
-            type=["xlsx"],
-            label_visibility="collapsed",
-            help="Upload your completed school_feedback.xlsx file (auto-saved across page reloads).",
-        )
-        if uploaded_excel is not None:
-            excel_bytes_val = uploaded_excel.getvalue()
-            excel_file_name = uploaded_excel.name
-            _save_draft_excel(draft_dir, excel_file_name, excel_bytes_val)
-        else:
-            excel_bytes_val, excel_file_name = _load_draft_excel(draft_dir)
-            if excel_bytes_val is not None:
-                st.caption(f"💾 **Restored Saved Excel:** `{excel_file_name}` (upload a new file above to replace)")
-
-    with u2:
-        st.markdown(
-            '<div style="font-size:14px; font-weight:400; margin-bottom:4px; line-height:1.6;">'
-            'Upload School Logo * (PNG/JPG)'
-            '</div>',
-            unsafe_allow_html=True,
-        )
-        uploaded_school_logo = st.file_uploader(
-            "Upload School Logo * (PNG/JPG)",
-            type=["png", "jpg", "jpeg"],
-            label_visibility="collapsed",
-            help="Required: Upload the official school logo (auto-saved across page reloads).",
-        )
-        if uploaded_school_logo is not None:
-            logo_bytes_val = uploaded_school_logo.getvalue()
-            logo_file_name = uploaded_school_logo.name
-            logo_mime_val = uploaded_school_logo.type or "image/png"
-            _save_draft_logo(draft_dir, logo_file_name, logo_mime_val, logo_bytes_val)
-        else:
-            logo_bytes_val, logo_file_name, logo_mime_val = _load_draft_logo(draft_dir)
-            if logo_bytes_val is not None:
-                st.caption(f"💾 **Restored Saved Logo:** `{logo_file_name}` (upload a new logo above to replace)")
-
-    academic_year_start_month, start_month_desc = detect_academic_year_start_month(excel_bytes_val)
-
-    is_multi_month = (date_from.year != date_to.year) or (date_from.month != date_to.month)
-    if date_from > date_to:
-        st.error("⚠️ **Invalid Date Range:** **Report Start Date** cannot be later than **Report End Date**.")
-    elif is_multi_month:
-        st.error(
-            f"⚠️ **Single-Month Report Only:** Your **Report Start Date** ({date_from.strftime('%d/%m/%Y')}) and "
-            f"**Report End Date** ({date_to.strftime('%d/%m/%Y')}) are in different months. "
-            "Because this is a monthly dashboard, both dates must be within the **same calendar month** "
-            "(for example, `01/10/2026` to `31/10/2026`). Year-to-Date (YTD) totals from the start of the academic year are included automatically!"
-        )
-
-    detected_grades: list[str] = []
-    excel_validation_errors: list[str] = []
-    excel_auto_fixes: list[str] = []
-    ay_validation_errors: list[str] = validate_academic_year_match(
-        academic_year=academic_year,
-        start_month=academic_year_start_month,
-        date_from=date_from,
-        date_to=date_to,
-        excel_bytes=excel_bytes_val,
-    )
-
-    for ay_err in ay_validation_errors:
-        st.error(f"⚠️ {ay_err}")
-
-    if excel_bytes_val is not None:
-        try:
-            detected_grades, excel_validation_errors, excel_auto_fixes = inspect_excel_workbook(excel_bytes_val)
-            if excel_validation_errors:
-                for err in excel_validation_errors:
-                    st.error(f"❌ **Workbook Error:** {err}")
-            elif detected_grades and not ay_validation_errors and not is_multi_month and date_from <= date_to:
-                auto_fix_msg = (
-                    f"<br>✨ **Auto-Normalized:** {'; '.join(excel_auto_fixes)}"
-                    if excel_auto_fixes
-                    else ""
-                )
-                st.info(
-                    f"📋 **Auto-Detected Grades:** {', '.join(detected_grades)} &nbsp;|&nbsp; "
-                    f"📅 **Academic Year Start:** {start_month_desc}{auto_fix_msg}"
-                )
-        except Exception as e:
-            excel_validation_errors.append(f"Could not read Excel file: {e}")
-            st.error(f"❌ Could not read sheets from Excel file: {e}")
-
-    with st.expander("📸 Optional: Upload Grade-Wise Activity Photos (Generates Page 2 Gallery — Auto-Saved Across Reloads)"):
-        resolved_grade_photos: dict[str, list[dict[str, Any]]] = {}
-        if excel_bytes_val is None:
-            st.caption("Upload your Excel file above first to unlock grade-wise photo uploaders.")
-        elif not detected_grades:
-            st.caption("Fix any workbook formatting issues above to unlock grade-wise photo uploaders.")
-        else:
-            st.caption(
-                "Upload up to 4 photos for each detected grade (automatically saved so browser reloads won't lose them). "
-                "If skipped, a clean 1-page executive report is generated."
+        u1, u2 = st.columns(2)
+        with u1:
+            st.markdown(
+                '<div style="font-size:14px; font-weight:600; color:#171821; margin-bottom:6px; line-height:1.6;">'
+                'Upload School Feedback Excel File (.xlsx) * &nbsp;'
+                '<a href="https://docs.google.com/spreadsheets/d/1YOnDowKinbzM5nH7ko-Vxn9M-ueFVyIl_dwUYRD0Cko/edit?usp=drive_link" target="_blank" '
+                'style="font-size:13px; color:#e86a17; text-decoration:underline; font-weight:700;">'
+                '📎 View Reference Format Sheet</a>'
+                '</div>',
+                unsafe_allow_html=True,
             )
-            photo_cols = st.columns(3)
-            for idx, g in enumerate(detected_grades):
-                with photo_cols[idx % 3]:
-                    new_uploads = st.file_uploader(
-                        f"Grade {g} Photos",
-                        type=["png", "jpg", "jpeg", "webp"],
-                        accept_multiple_files=True,
-                        key=f"photos_{draft_id}_{g}",
-                    )
-                    if new_uploads:
-                        _save_draft_grade_photos(draft_dir, g, new_uploads)
-                        resolved_grade_photos[g] = [
-                            {"name": f.name, "bytes": f.getvalue()} for f in new_uploads
-                        ]
-                    else:
-                        saved_photos = _load_draft_grade_photos(draft_dir, g)
-                        resolved_grade_photos[g] = saved_photos
-                        if saved_photos:
-                            st.caption(f"💾 {len(saved_photos)} saved photo(s) retained for Grade {g}")
-
-    st.divider()
-    st.markdown('<div class="step-badge">STEP 3 OF 3</div>', unsafe_allow_html=True)
-
-    if st.button("🚀 Generate & Preview Monthly Report", type="primary", use_container_width=True):
-        st.session_state["confirm_report_accuracy"] = False
-        st.session_state.pop("validation_report", None)
-
-        missing_fields: list[str] = []
-        if not school_name or not school_name.strip():
-            missing_fields.append("**School Name**")
-        if not academic_year:
-            missing_fields.append("**Academic Year**")
-        if not school_location or not school_location.strip():
-            missing_fields.append("**City / Location**")
-        if not date_from:
-            missing_fields.append("**Report Start Date**")
-        if not date_to:
-            missing_fields.append("**Report End Date**")
-        if excel_bytes_val is None:
-            missing_fields.append("**School Feedback Excel File (.xlsx)**")
-        if logo_bytes_val is None:
-            missing_fields.append("**School Logo (PNG/JPG)**")
-
-        if missing_fields:
-            st.session_state.pop("generated_report", None)
-            st.error(
-                "⚠️ **Cannot Generate Report — Missing Required Details:**\n\n"
-                "Please provide the following required fields before generating:\n"
-                + "\n".join(f"- {item}" for item in missing_fields)
+            uploaded_excel = st.file_uploader(
+                "Upload School Feedback Excel File (.xlsx) *",
+                type=["xlsx"],
+                label_visibility="collapsed",
+                help="Upload your completed school_feedback.xlsx file (auto-saved across page reloads).",
             )
-        elif date_from > date_to:
-            st.session_state.pop("generated_report", None)
+            if uploaded_excel is not None:
+                excel_bytes_val = uploaded_excel.getvalue()
+                excel_file_name = uploaded_excel.name
+                _save_draft_excel(draft_dir, excel_file_name, excel_bytes_val)
+            else:
+                excel_bytes_val, excel_file_name = _load_draft_excel(draft_dir)
+                if excel_bytes_val is not None:
+                    st.caption(f"💾 **Restored Saved Excel:** `{excel_file_name}` (upload a new file above to replace)")
+
+        with u2:
+            st.markdown(
+                '<div style="font-size:14px; font-weight:600; color:#171821; margin-bottom:6px; line-height:1.6;">'
+                'Upload School Logo * (PNG/JPG)'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+            uploaded_school_logo = st.file_uploader(
+                "Upload School Logo * (PNG/JPG)",
+                type=["png", "jpg", "jpeg"],
+                label_visibility="collapsed",
+                help="Required: Upload the official school logo (auto-saved across page reloads).",
+            )
+            if uploaded_school_logo is not None:
+                logo_bytes_val = uploaded_school_logo.getvalue()
+                logo_file_name = uploaded_school_logo.name
+                logo_mime_val = uploaded_school_logo.type or "image/png"
+                _save_draft_logo(draft_dir, logo_file_name, logo_mime_val, logo_bytes_val)
+            else:
+                logo_bytes_val, logo_file_name, logo_mime_val = _load_draft_logo(draft_dir)
+                if logo_bytes_val is not None:
+                    st.caption(f"💾 **Restored Saved Logo:** `{logo_file_name}` (upload a new logo above to replace)")
+
+        academic_year_start_month, start_month_desc = detect_academic_year_start_month(excel_bytes_val)
+
+        is_multi_month = (date_from.year != date_to.year) or (date_from.month != date_to.month)
+        if date_from > date_to:
             st.error("⚠️ **Invalid Date Range:** **Report Start Date** cannot be later than **Report End Date**.")
         elif is_multi_month:
-            st.session_state.pop("generated_report", None)
             st.error(
-                "⚠️ **Cannot Generate Report — Multiple Months Selected:** "
-                "Please select a **Report Start Date** and **Report End Date** within the **same month** "
-                "(e.g., `01/10/2026` to `31/10/2026`). Cumulative YTD data is already calculated automatically."
+                f"⚠️ **Single-Month Report Only:** Your **Report Start Date** ({date_from.strftime('%d/%m/%Y')}) and "
+                f"**Report End Date** ({date_to.strftime('%d/%m/%Y')}) are in different months. "
+                "Because this is a monthly dashboard, both dates must be within the **same calendar month** "
+                "(for example, `01/10/2026` to `31/10/2026`). Year-to-Date (YTD) totals from the start of the academic year are included automatically!"
             )
-        elif ay_validation_errors:
-            st.session_state.pop("generated_report", None)
-            st.error(
-                "⚠️ **Cannot Generate Report — Academic Year Mismatch:**\n\n"
-                + "\n".join(f"- {err}" for err in ay_validation_errors)
-            )
-        elif excel_validation_errors:
-            st.session_state.pop("generated_report", None)
-            st.error(
-                "⚠️ **Cannot Generate Report — Please Fix the Workbook Errors Shown Above:**\n\n"
-                + "\n".join(f"- {err}" for err in excel_validation_errors)
-            )
-        elif not detected_grades:
-            st.session_state.pop("generated_report", None)
-            st.error("⚠️ No active grades (`I`–`X` or pre-primary) were found in your uploaded Excel workbook.")
-        else:
-            with st.status("Generating your STEAM report...", expanded=True) as status_box:
-                try:
-                    with tempfile.TemporaryDirectory() as tmp_dir:
-                        tmp_path = Path(tmp_dir)
-                        excel_tmp = tmp_path / "school_feedback.xlsx"
-                        excel_tmp.write_bytes(excel_bytes_val)
 
-                        config = {
-                            "school_name": school_name.strip(),
-                            "school_location": school_location.strip(),
-                            "academic_year": academic_year,
-                            "company_name": "CognoSpace Experiential Learning",
-                            "report_subtitle": "Experiential Learning Progress Across All Grades",
-                            "excel_file": str(excel_tmp),
-                            "feedback_sheet": "Feedback",
-                            "grade_sheets": detected_grades,
-                            "date_from": date_from.strftime("%d/%m/%Y"),
-                            "date_to": date_to.strftime("%d/%m/%Y"),
-                            "academic_year_start_month": academic_year_start_month,
-                        }
+        detected_grades: list[str] = []
+        excel_validation_errors: list[str] = []
+        excel_auto_fixes: list[str] = []
+        ay_validation_errors: list[str] = validate_academic_year_match(
+            academic_year=academic_year,
+            start_month=academic_year_start_month,
+            date_from=date_from,
+            date_to=date_to,
+            excel_bytes=excel_bytes_val,
+        )
 
-                        status_box.write("1/3 Validating Excel rows & curriculum spellings...")
-                        analyzer = SteamDataAnalyzer(excel_tmp, config)
-                        analyzer.load()
-                        metrics = analyzer.compute_metrics()
+        for ay_err in ay_validation_errors:
+            st.error(f"⚠️ {ay_err}")
 
-                        reporting_info = metrics.get("reporting", {})
-                        invalid_dates = reporting_info.get("invalid_date_count", 0)
-                        invalid_details = reporting_info.get("invalid_date_details", [])
-                        grade_sheet_errs = reporting_info.get("invalid_grade_cells", [])
-                        single_row_alerts = reporting_info.get("single_row_closure_alerts", [])
-                        spelling_errs = reporting_info.get("spelling_errors", [])
-                        monthly_kpis = metrics.get("monthly_kpis", {})
+        if excel_bytes_val is not None:
+            try:
+                detected_grades, excel_validation_errors, excel_auto_fixes = inspect_excel_workbook(excel_bytes_val)
+                if excel_validation_errors:
+                    for err in excel_validation_errors:
+                        st.error(f"❌ **Workbook Error:** {err}")
+                elif detected_grades and not ay_validation_errors and not is_multi_month and date_from <= date_to:
+                    auto_fix_msg = (
+                        f"<br>✨ **Auto-Normalized:** {'; '.join(excel_auto_fixes)}"
+                        if excel_auto_fixes
+                        else ""
+                    )
+                    st.info(
+                        f"📋 **Auto-Detected Grades:** {', '.join(detected_grades)} &nbsp;|&nbsp; "
+                        f"📅 **Academic Year Start:** {start_month_desc}{auto_fix_msg}"
+                    )
+            except Exception as e:
+                excel_validation_errors.append(f"Could not read Excel file: {e}")
+                st.error(f"❌ Could not read sheets from Excel file: {e}")
 
-                        # ── UNIFIED GATE 1 (1A–1D): Collect ALL Errors Together for Single-Pass Fixing ──
-                        structured_errors = _parse_structured_errors(
-                            invalid_details=invalid_details if invalid_dates > 0 else [],
-                            grade_sheet_errs=grade_sheet_errs,
-                            single_row_alerts=single_row_alerts,
-                            spelling_errs=spelling_errs,
+        with st.expander("📸 Optional: Upload Grade-Wise Activity Photos (Generates Page 2 Gallery — Auto-Saved Across Reloads)"):
+            resolved_grade_photos: dict[str, list[dict[str, Any]]] = {}
+            if excel_bytes_val is None:
+                st.caption("Upload your Excel file above first to unlock grade-wise photo uploaders.")
+            elif not detected_grades:
+                st.caption("Fix any workbook formatting issues above to unlock grade-wise photo uploaders.")
+            else:
+                st.caption(
+                    "Upload up to 4 photos for each detected grade (automatically saved so browser reloads won't lose them). "
+                    "If skipped, a clean 1-page executive report is generated."
+                )
+                photo_cols = st.columns(3)
+                for idx, g in enumerate(detected_grades):
+                    with photo_cols[idx % 3]:
+                        new_uploads = st.file_uploader(
+                            f"Grade {g} Photos",
+                            type=["png", "jpg", "jpeg", "webp"],
+                            accept_multiple_files=True,
+                            key=f"photos_{draft_id}_{g}",
                         )
-
-                        if structured_errors:
-                            status_box.update(
-                                label=f"Blocked: {len(structured_errors)} workbook error(s) found.",
-                                state="error",
-                                expanded=False,
-                            )
-                            st.session_state.pop("generated_report", None)
-                            safe_sch = "".join(c if c.isalnum() else "_" for c in school_name.strip()) or "School"
-                            err_xlsx_bytes = build_validation_errors_excel(
-                                structured_errors,
-                                master_catalog=analyzer.master_catalog,
-                            )
-                            st.session_state["validation_report"] = {
-                                "school_name": school_name.strip(),
-                                "total_errors": len(structured_errors),
-                                "counts": {
-                                    "Invalid Session Dates": len(invalid_details) if invalid_dates > 0 else 0,
-                                    "Invalid Grade Completion Cells": len(grade_sheet_errs),
-                                    "Incomplete / Summary Rows": len(single_row_alerts),
-                                    "Curriculum Spelling Mismatches": len(spelling_errs),
-                                },
-                                "rows": structured_errors,
-                                "excel_bytes": err_xlsx_bytes,
-                                "file_name": f"{safe_sch}_Validation_Errors_To_Fix.xlsx",
-                            }
-                        elif monthly_kpis.get("total_sessions", 0) == 0 and monthly_kpis.get("total_no_shows", 0) == 0:
-                            # ── GATE 1E: Hard-Block on Empty Reporting Month ──
-                            status_box.update(label="Blocked: No sessions in selected month.", state="error", expanded=False)
-                            st.session_state.pop("generated_report", None)
-                            st.error(
-                                f"🛑 **Report Blocked — No Sessions Found for {date_to.strftime('%B %Y')}:**\n\n"
-                                f"Zero conducted sessions or no-shows were found between **{date_from.strftime('%d/%m/%Y')}** and "
-                                f"**{date_to.strftime('%d/%m/%Y')}**. Please verify your Report Start/End Dates or check your Excel dates."
-                            )
-                        else:
-                            # Sync only current reporting month's sessions + curriculum status to Master Google Sheet
-                            status_box.write("2/3 Syncing current month to Master Google Sheet...")
-                            session_payload, curriculum_payload = analyzer.build_sync_payload()
-                            rep_start_str = date_from.strftime("%Y-%m-%d")
-                            rep_end_str = date_to.strftime("%Y-%m-%d")
-                            monthly_session_payload = [
-                                s for s in session_payload
-                                if rep_start_str <= s.get("Date", "") <= rep_end_str
+                        if new_uploads:
+                            _save_draft_grade_photos(draft_dir, g, new_uploads)
+                            resolved_grade_photos[g] = [
+                                {"name": f.name, "bytes": f.getvalue()} for f in new_uploads
                             ]
-                            sync_ok, sync_msg = sync_school_workbook(
-                                school_name=school_name.strip(),
-                                school_location=school_location.strip(),
-                                academic_year=academic_year,
-                                session_records=monthly_session_payload,
-                                curriculum_records=curriculum_payload,
-                            )
+                        else:
+                            saved_photos = _load_draft_grade_photos(draft_dir, g)
+                            resolved_grade_photos[g] = saved_photos
+                            if saved_photos:
+                                st.caption(f"💾 {len(saved_photos)} saved photo(s) retained for Grade {g}")
 
-                            status_box.write("3/3 Rendering A3 Executive PDF preview...")
-                            report_month = date_to.strftime("%B")
-                            charts = build_all_charts(metrics, report_month)
+    with st.container(border=True):
+        st.markdown('<div class="step-badge">STEP 03 OF 03 · VALIDATE, SYNC &amp; RENDER A3 PDF</div>', unsafe_allow_html=True)
+        st.subheader("Launch Report Validation & Executive Preview")
 
-                            b64_logo = base64.b64encode(logo_bytes_val).decode()
-                            school_logo_uri = f"data:{logo_mime_val};base64,{b64_logo}"
+        if st.button("🚀 Generate & Preview Monthly Report  →", type="primary", use_container_width=True):
+            st.session_state["confirm_report_accuracy"] = False
+            st.session_state.pop("validation_report", None)
 
-                            act_tmp_dir = tmp_path / "activity_images"
-                            act_tmp_dir.mkdir()
-                            has_any_photos = False
-                            for g, photo_items in resolved_grade_photos.items():
-                                if photo_items:
-                                    has_any_photos = True
-                                    g_num = ROMAN_GRADES.index(g)
-                                    g_folder = act_tmp_dir / f"grade{g_num}"
-                                    g_folder.mkdir(exist_ok=True)
-                                    for f_idx, p_obj in enumerate(photo_items):
-                                        (g_folder / f"img_{f_idx}_{p_obj['name']}").write_bytes(p_obj["bytes"])
+            missing_fields: list[str] = []
+            if not school_name or not school_name.strip():
+                missing_fields.append("**School Name**")
+            if not academic_year:
+                missing_fields.append("**Academic Year**")
+            if not school_location or not school_location.strip():
+                missing_fields.append("**City / Location**")
+            if not date_from:
+                missing_fields.append("**Report Start Date**")
+            if not date_to:
+                missing_fields.append("**Report End Date**")
+            if excel_bytes_val is None:
+                missing_fields.append("**School Feedback Excel File (.xlsx)**")
+            if logo_bytes_val is None:
+                missing_fields.append("**School Logo (PNG/JPG)**")
 
-                            gallery_rows, rows, distribution, block_h = [], 0, [], 250
-                            if has_any_photos:
-                                temp_gallery = build_activity_gallery(act_tmp_dir, max_images=6)
-                                max_cols, rows, distribution = calculate_optimal_grid(len(temp_gallery))
-                                available_height = 1088 - 50
-                                available_width = 1587 - 36
-                                block_h = int((available_height - max(0, rows - 1)) / max(1, rows)) - 8
-                                uniform_block_w = int((available_width - 12) / max(1, max_cols)) - 8
-                                full_gallery = build_activity_gallery(
-                                    act_tmp_dir,
-                                    block_w=uniform_block_w,
-                                    block_h=block_h,
-                                    title_h=18,
-                                    pad=8,
-                                    gap=4,
-                                    max_images=6,
-                                    jpeg_quality=90,
-                                )
-                                cursor = 0
-                                for row_count in distribution:
-                                    gallery_rows.append(full_gallery[cursor : cursor + row_count])
-                                    cursor += row_count
+            if missing_fields:
+                st.session_state.pop("generated_report", None)
+                st.error(
+                    "⚠️ **Cannot Generate Report — Missing Required Details:**\n\n"
+                    "Please provide the following required fields before generating:\n"
+                    + "\n".join(f"- {item}" for item in missing_fields)
+                )
+            elif date_from > date_to:
+                st.session_state.pop("generated_report", None)
+                st.error("⚠️ **Invalid Date Range:** **Report Start Date** cannot be later than **Report End Date**.")
+            elif is_multi_month:
+                st.session_state.pop("generated_report", None)
+                st.error(
+                    "⚠️ **Cannot Generate Report — Multiple Months Selected:** "
+                    "Please select a **Report Start Date** and **Report End Date** within the **same month** "
+                    "(e.g., `01/10/2026` to `31/10/2026`). Cumulative YTD data is already calculated automatically."
+                )
+            elif ay_validation_errors:
+                st.session_state.pop("generated_report", None)
+                st.error(
+                    "⚠️ **Cannot Generate Report — Academic Year Mismatch:**\n\n"
+                    + "\n".join(f"- {err}" for err in ay_validation_errors)
+                )
+            elif excel_validation_errors:
+                st.session_state.pop("generated_report", None)
+                st.error(
+                    "⚠️ **Cannot Generate Report — Please Fix the Workbook Errors Shown Above:**\n\n"
+                    + "\n".join(f"- {err}" for err in excel_validation_errors)
+                )
+            elif not detected_grades:
+                st.session_state.pop("generated_report", None)
+                st.error("⚠️ No active grades (`I`–`X` or pre-primary) were found in your uploaded Excel workbook.")
+            else:
+                with st.status("Generating your STEAM report...", expanded=True) as status_box:
+                    try:
+                        with tempfile.TemporaryDirectory() as tmp_dir:
+                            tmp_path = Path(tmp_dir)
+                            excel_tmp = tmp_path / "school_feedback.xlsx"
+                            excel_tmp.write_bytes(excel_bytes_val)
 
-                            context = {
+                            config = {
                                 "school_name": school_name.strip(),
                                 "school_location": school_location.strip(),
                                 "academic_year": academic_year,
                                 "company_name": "CognoSpace Experiential Learning",
                                 "report_subtitle": "Experiential Learning Progress Across All Grades",
-                                "school_logo": school_logo_uri,
-                                "company_logo": path_to_data_uri(ROOT / "logos" / "company_logo.png"),
-                                "report_month": report_month,
-                                "hex_photo_strip": "",
-                                "observation_icons": [icon_observation(i) for i in range(4)],
-                                "gallery_rows": gallery_rows,
-                                "gallery_rows_count": rows,
-                                "gallery_distribution": distribution,
-                                "block_h": block_h,
-                                "icon_camera": icon_camera_outline(),
-                                "icon_gallery": icon_gallery_outline(),
-                                **charts,
-                                **metrics,
+                                "excel_file": str(excel_tmp),
+                                "feedback_sheet": "Feedback",
+                                "grade_sheets": detected_grades,
+                                "date_from": date_from.strftime("%d/%m/%Y"),
+                                "date_to": date_to.strftime("%d/%m/%Y"),
+                                "academic_year_start_month": academic_year_start_month,
                             }
 
-                            env = Environment(
-                                loader=FileSystemLoader(str(ROOT / "templates")),
-                                autoescape=select_autoescape(["html"]),
+                            status_box.write("1/3 Validating Excel rows & curriculum spellings...")
+                            analyzer = SteamDataAnalyzer(excel_tmp, config)
+                            analyzer.load()
+                            metrics = analyzer.compute_metrics()
+
+                            reporting_info = metrics.get("reporting", {})
+                            invalid_dates = reporting_info.get("invalid_date_count", 0)
+                            invalid_details = reporting_info.get("invalid_date_details", [])
+                            grade_sheet_errs = reporting_info.get("invalid_grade_cells", [])
+                            single_row_alerts = reporting_info.get("single_row_closure_alerts", [])
+                            spelling_errs = reporting_info.get("spelling_errors", [])
+                            monthly_kpis = metrics.get("monthly_kpis", {})
+
+                            # ── UNIFIED GATE 1 (1A–1D): Collect ALL Errors Together for Single-Pass Fixing ──
+                            structured_errors = _parse_structured_errors(
+                                invalid_details=invalid_details if invalid_dates > 0 else [],
+                                grade_sheet_errs=grade_sheet_errs,
+                                single_row_alerts=single_row_alerts,
+                                spelling_errs=spelling_errs,
                             )
 
-                            p1_html = env.get_template("steam_report.html").render(**context)
-                            p1_html_path = tmp_path / "page1.html"
-                            p1_pdf_path = tmp_path / "page1.pdf"
-                            p1_html_path.write_text(p1_html, encoding="utf-8")
-
-                            if not render_html_to_pdf(p1_html_path, p1_pdf_path):
-                                status_box.update(label="PDF rendering failed.", state="error", expanded=False)
+                            if structured_errors:
+                                status_box.update(
+                                    label=f"Blocked: {len(structured_errors)} workbook error(s) found.",
+                                    state="error",
+                                    expanded=False,
+                                )
                                 st.session_state.pop("generated_report", None)
-                                st.error("❌ PDF generation failed on the server. Please verify `packages.txt` includes `chromium`.")
-                            else:
-                                writer = PdfWriter()
-                                writer.append(str(p1_pdf_path))
-
-                                p2_html = None
-                                if gallery_rows:
-                                    p2_html = env.get_template("steam_report_gallery.html").render(**context)
-                                    p2_html_path = tmp_path / "page2.html"
-                                    p2_pdf_path = tmp_path / "page2.pdf"
-                                    p2_html_path.write_text(p2_html, encoding="utf-8")
-                                    if render_html_to_pdf(p2_html_path, p2_pdf_path):
-                                        writer.append(str(p2_pdf_path))
-
-                                final_buf = io.BytesIO()
-                                writer.write(final_buf)
-                                final_pdf_bytes = final_buf.getvalue()
-
-                                safe_name = "".join(c if c.isalnum() else "_" for c in school_name.strip())
-                                st.session_state["generated_report"] = {
+                                safe_sch = "".join(c if c.isalnum() else "_" for c in school_name.strip()) or "School"
+                                err_xlsx_bytes = build_validation_errors_excel(
+                                    structured_errors,
+                                    master_catalog=analyzer.master_catalog,
+                                )
+                                st.session_state["validation_report"] = {
                                     "school_name": school_name.strip(),
-                                    "report_month": report_month,
-                                    "academic_year": academic_year,
-                                    "file_name": f"{safe_name}_CognoSpace_Dashboard_{report_month}.pdf",
-                                    "pdf_bytes": final_pdf_bytes,
-                                    "p1_html": p1_html,
-                                    "p2_html": p2_html,
-                                    "monthly_kpis": metrics["monthly_kpis"],
-                                    "cumulative_kpis": metrics["cumulative_kpis"],
-                                    "reporting": metrics.get("reporting", {}),
-                                    "portal_insights": metrics.get("portal_insights", {}),
-                                    "sync_ok": sync_ok,
-                                    "sync_msg": sync_msg,
+                                    "total_errors": len(structured_errors),
+                                    "counts": {
+                                        "Invalid Session Dates": len(invalid_details) if invalid_dates > 0 else 0,
+                                        "Invalid Grade Completion Cells": len(grade_sheet_errs),
+                                        "Incomplete / Summary Rows": len(single_row_alerts),
+                                        "Curriculum Spelling Mismatches": len(spelling_errs),
+                                    },
+                                    "rows": structured_errors,
+                                    "excel_bytes": err_xlsx_bytes,
+                                    "file_name": f"{safe_sch}_Validation_Errors_To_Fix.xlsx",
                                 }
-                                status_box.update(label="Report preview ready!", state="complete", expanded=False)
-                except KeyError as ke:
-                    status_box.update(label="Missing column in Excel.", state="error", expanded=False)
-                    st.session_state.pop("generated_report", None)
-                    st.error(f"❌ **Missing Column in Excel:** {ke}. Please check the Educator Guide tab for required column names.")
-                except ValueError as ve:
-                    status_box.update(label="Configuration error.", state="error", expanded=False)
-                    st.session_state.pop("generated_report", None)
-                    st.error(f"❌ **Configuration Error:** {ve}")
-                except Exception as exc:
-                    status_box.update(label="Unexpected error.", state="error", expanded=False)
-                    st.session_state.pop("generated_report", None)
-                    st.error(f"❌ **Unexpected Error:** {exc}")
+                            elif monthly_kpis.get("total_sessions", 0) == 0 and monthly_kpis.get("total_no_shows", 0) == 0:
+                                # ── GATE 1E: Hard-Block on Empty Reporting Month ──
+                                status_box.update(label="Blocked: No sessions in selected month.", state="error", expanded=False)
+                                st.session_state.pop("generated_report", None)
+                                st.error(
+                                    f"🛑 **Report Blocked — No Sessions Found for {date_to.strftime('%B %Y')}:**\n\n"
+                                    f"Zero conducted sessions or no-shows were found between **{date_from.strftime('%d/%m/%Y')}** and "
+                                    f"**{date_to.strftime('%d/%m/%Y')}**. Please verify your Report Start/End Dates or check your Excel dates."
+                                )
+                            else:
+                                # Sync only current reporting month's sessions + curriculum status to Master Google Sheet
+                                status_box.write("2/3 Syncing current month to Master Google Sheet...")
+                                session_payload, curriculum_payload = analyzer.build_sync_payload()
+                                rep_start_str = date_from.strftime("%Y-%m-%d")
+                                rep_end_str = date_to.strftime("%Y-%m-%d")
+                                monthly_session_payload = [
+                                    s for s in session_payload
+                                    if rep_start_str <= s.get("Date", "") <= rep_end_str
+                                ]
+                                sync_ok, sync_msg = sync_school_workbook(
+                                    school_name=school_name.strip(),
+                                    school_location=school_location.strip(),
+                                    academic_year=academic_year,
+                                    session_records=monthly_session_payload,
+                                    curriculum_records=curriculum_payload,
+                                )
+
+                                status_box.write("3/3 Rendering A3 Executive PDF preview...")
+                                report_month = date_to.strftime("%B")
+                                charts = build_all_charts(metrics, report_month)
+
+                                b64_logo = base64.b64encode(logo_bytes_val).decode()
+                                school_logo_uri = f"data:{logo_mime_val};base64,{b64_logo}"
+
+                                act_tmp_dir = tmp_path / "activity_images"
+                                act_tmp_dir.mkdir()
+                                has_any_photos = False
+                                for g, photo_items in resolved_grade_photos.items():
+                                    if photo_items:
+                                        has_any_photos = True
+                                        g_num = ROMAN_GRADES.index(g)
+                                        g_folder = act_tmp_dir / f"grade{g_num}"
+                                        g_folder.mkdir(exist_ok=True)
+                                        for f_idx, p_obj in enumerate(photo_items):
+                                            (g_folder / f"img_{f_idx}_{p_obj['name']}").write_bytes(p_obj["bytes"])
+
+                                gallery_rows, rows, distribution, block_h = [], 0, [], 250
+                                if has_any_photos:
+                                    temp_gallery = build_activity_gallery(act_tmp_dir, max_images=6)
+                                    max_cols, rows, distribution = calculate_optimal_grid(len(temp_gallery))
+                                    available_height = 1088 - 50
+                                    available_width = 1587 - 36
+                                    block_h = int((available_height - max(0, rows - 1)) / max(1, rows)) - 8
+                                    uniform_block_w = int((available_width - 12) / max(1, max_cols)) - 8
+                                    full_gallery = build_activity_gallery(
+                                        act_tmp_dir,
+                                        block_w=uniform_block_w,
+                                        block_h=block_h,
+                                        title_h=18,
+                                        pad=8,
+                                        gap=4,
+                                        max_images=6,
+                                        jpeg_quality=90,
+                                    )
+                                    cursor = 0
+                                    for row_count in distribution:
+                                        gallery_rows.append(full_gallery[cursor : cursor + row_count])
+                                        cursor += row_count
+
+                                context = {
+                                    "school_name": school_name.strip(),
+                                    "school_location": school_location.strip(),
+                                    "academic_year": academic_year,
+                                    "company_name": "CognoSpace Experiential Learning",
+                                    "report_subtitle": "Experiential Learning Progress Across All Grades",
+                                    "school_logo": school_logo_uri,
+                                    "company_logo": path_to_data_uri(ROOT / "logos" / "company_logo.png"),
+                                    "report_month": report_month,
+                                    "hex_photo_strip": "",
+                                    "observation_icons": [icon_observation(i) for i in range(4)],
+                                    "gallery_rows": gallery_rows,
+                                    "gallery_rows_count": rows,
+                                    "gallery_distribution": distribution,
+                                    "block_h": block_h,
+                                    "icon_camera": icon_camera_outline(),
+                                    "icon_gallery": icon_gallery_outline(),
+                                    **charts,
+                                    **metrics,
+                                }
+
+                                env = Environment(
+                                    loader=FileSystemLoader(str(ROOT / "templates")),
+                                    autoescape=select_autoescape(["html"]),
+                                )
+
+                                p1_html = env.get_template("steam_report.html").render(**context)
+                                p1_html_path = tmp_path / "page1.html"
+                                p1_pdf_path = tmp_path / "page1.pdf"
+                                p1_html_path.write_text(p1_html, encoding="utf-8")
+
+                                if not render_html_to_pdf(p1_html_path, p1_pdf_path):
+                                    status_box.update(label="PDF rendering failed.", state="error", expanded=False)
+                                    st.session_state.pop("generated_report", None)
+                                    st.error("❌ PDF generation failed on the server. Please verify `packages.txt` includes `chromium`.")
+                                else:
+                                    writer = PdfWriter()
+                                    writer.append(str(p1_pdf_path))
+
+                                    p2_html = None
+                                    if gallery_rows:
+                                        p2_html = env.get_template("steam_report_gallery.html").render(**context)
+                                        p2_html_path = tmp_path / "page2.html"
+                                        p2_pdf_path = tmp_path / "page2.pdf"
+                                        p2_html_path.write_text(p2_html, encoding="utf-8")
+                                        if render_html_to_pdf(p2_html_path, p2_pdf_path):
+                                            writer.append(str(p2_pdf_path))
+
+                                    final_buf = io.BytesIO()
+                                    writer.write(final_buf)
+                                    final_pdf_bytes = final_buf.getvalue()
+
+                                    safe_name = "".join(c if c.isalnum() else "_" for c in school_name.strip())
+                                    st.session_state["generated_report"] = {
+                                        "school_name": school_name.strip(),
+                                        "report_month": report_month,
+                                        "academic_year": academic_year,
+                                        "file_name": f"{safe_name}_CognoSpace_Dashboard_{report_month}.pdf",
+                                        "pdf_bytes": final_pdf_bytes,
+                                        "p1_html": p1_html,
+                                        "p2_html": p2_html,
+                                        "monthly_kpis": metrics["monthly_kpis"],
+                                        "cumulative_kpis": metrics["cumulative_kpis"],
+                                        "reporting": metrics.get("reporting", {}),
+                                        "portal_insights": metrics.get("portal_insights", {}),
+                                        "sync_ok": sync_ok,
+                                        "sync_msg": sync_msg,
+                                    }
+                                    status_box.update(label="Report preview ready!", state="complete", expanded=False)
+                    except KeyError as ke:
+                        status_box.update(label="Missing column in Excel.", state="error", expanded=False)
+                        st.session_state.pop("generated_report", None)
+                        st.error(f"❌ **Missing Column in Excel:** {ke}. Please check the Educator Guide tab for required column names.")
+                    except ValueError as ve:
+                        status_box.update(label="Configuration error.", state="error", expanded=False)
+                        st.session_state.pop("generated_report", None)
+                        st.error(f"❌ **Configuration Error:** {ve}")
+                    except Exception as exc:
+                        status_box.update(label="Unexpected error.", state="error", expanded=False)
+                        st.session_state.pop("generated_report", None)
+                        st.error(f"❌ **Unexpected Error:** {exc}")
 
     # ── Persistent Downloadable Validation Error Report (When Workbook Needs Fixes) ──
     if "validation_report" in st.session_state:
@@ -2348,7 +2608,7 @@ with tab_generate:
             )
 
         st.download_button(
-            label="📥 Download Official PDF Report" if verified_ok else "🔒 Tick the Confirmation Box Above to Unlock PDF Download",
+            label="📥 Download Official PDF Report  →" if verified_ok else "🔒 Tick the Confirmation Box Above to Unlock PDF Download",
             data=rep["pdf_bytes"],
             file_name=rep["file_name"],
             mime="application/pdf",
@@ -2413,7 +2673,7 @@ with tab_live:
                 min_dt, max_dt = max_dt, min_dt
 
             with st.container(border=True):
-                st.markdown("##### 🎛️ Interactive Dashboard Filters")
+                st.markdown('<div class="step-badge">INTERACTIVE STUDIO FILTERS</div>', unsafe_allow_html=True)
                 f_c1, f_c2, f_c3, f_c4 = st.columns([1.4, 1.1, 1.0, 1.3])
                 with f_c1:
                     live_date_range = st.date_input(
@@ -2537,265 +2797,266 @@ with tab_live:
                 help="Filtered curriculum lessons with Done dates inside the selected date window ÷ Filtered planned lessons.",
             )
 
-            st.divider()
-
-            # ── Row 1 of Interactive Charts (Vega-Lite v6 Safe Hover Pop-Outs) ──
+            # ── Row 1 of Interactive Studio Charts ──
             ch_col1, ch_col2 = st.columns(2)
 
             with ch_col1:
-                st.markdown("##### 📊 Activities Conducted vs. Planned Per Grade")
-                grade_chart_rows: list[dict[str, Any]] = []
-                for g in active_grades:
-                    act_cnt = (
-                        len(valid_act_df[valid_act_df["Grade"] == g].drop_duplicates(subset=["Activity_Key"]))
-                        if not valid_act_df.empty
-                        else 0
-                    )
-                    plan_cnt = len(filt_curr[filt_curr["Grade"] == g]) if not filt_curr.empty else 0
-                    grade_chart_rows.append({"Grade": g, "Metric": "Activities Conducted", "Count": act_cnt})
-                    grade_chart_rows.append({"Grade": g, "Metric": "Planned Curriculum", "Count": plan_cnt})
+                with st.container(border=True):
+                    st.markdown("##### 📊 Activities Conducted vs. Planned Per Grade")
+                    grade_chart_rows: list[dict[str, Any]] = []
+                    for g in active_grades:
+                        act_cnt = (
+                            len(valid_act_df[valid_act_df["Grade"] == g].drop_duplicates(subset=["Activity_Key"]))
+                            if not valid_act_df.empty
+                            else 0
+                        )
+                        plan_cnt = len(filt_curr[filt_curr["Grade"] == g]) if not filt_curr.empty else 0
+                        grade_chart_rows.append({"Grade": g, "Metric": "Activities Conducted", "Count": act_cnt})
+                        grade_chart_rows.append({"Grade": g, "Metric": "Planned Curriculum", "Count": plan_cnt})
 
-                df_gchart = pd.DataFrame(grade_chart_rows)
-                if not df_gchart.empty:
-                    hover_bar = alt.selection_point(
-                        on="pointerover",
-                        clear="pointerout",
-                        empty=False,
-                    )
-                    bar_grade = (
-                        alt.Chart(df_gchart)
-                        .mark_bar(
-                            cornerRadiusTopLeft=5,
-                            cornerRadiusTopRight=5,
-                            stroke="#0f172a",
-                            cursor="pointer",
+                    df_gchart = pd.DataFrame(grade_chart_rows)
+                    if not df_gchart.empty:
+                        hover_bar = alt.selection_point(
+                            on="pointerover",
+                            clear="pointerout",
+                            empty=False,
                         )
-                        .encode(
-                            x=alt.X("Grade:N", sort=active_grades, title="Grade", axis=alt.Axis(labelAngle=0)),
-                            y=alt.Y("Count:Q", title="Activities / Lessons"),
-                            xOffset="Metric:N",
-                            color=alt.Color(
-                                "Metric:N",
-                                scale=alt.Scale(
-                                    domain=["Activities Conducted", "Planned Curriculum"],
-                                    range=["#f58220", "#1f3c68"],
+                        bar_grade = (
+                            alt.Chart(df_gchart)
+                            .mark_bar(
+                                cornerRadiusTopLeft=6,
+                                cornerRadiusTopRight=6,
+                                stroke="#171821",
+                                cursor="pointer",
+                            )
+                            .encode(
+                                x=alt.X("Grade:N", sort=active_grades, title="Grade", axis=alt.Axis(labelAngle=0)),
+                                y=alt.Y("Count:Q", title="Activities / Lessons"),
+                                xOffset="Metric:N",
+                                color=alt.Color(
+                                    "Metric:N",
+                                    scale=alt.Scale(
+                                        domain=["Activities Conducted", "Planned Curriculum"],
+                                        range=["#e86a17", "#4c4975"],
+                                    ),
+                                    legend=alt.Legend(orient="top", title=None),
                                 ),
-                                legend=alt.Legend(orient="top", title=None),
-                            ),
-                            fillOpacity=alt.condition(hover_bar, alt.value(1.0), alt.value(0.78)),
-                            strokeWidth=alt.condition(hover_bar, alt.value(3.5), alt.value(0)),
-                            tooltip=[
-                                alt.Tooltip("Grade:N", title="Grade"),
-                                alt.Tooltip("Metric:N", title="Category"),
-                                alt.Tooltip("Count:Q", title="Count"),
-                            ],
+                                fillOpacity=alt.condition(hover_bar, alt.value(1.0), alt.value(0.8)),
+                                strokeWidth=alt.condition(hover_bar, alt.value(3.2), alt.value(0)),
+                                tooltip=[
+                                    alt.Tooltip("Grade:N", title="Grade"),
+                                    alt.Tooltip("Metric:N", title="Category"),
+                                    alt.Tooltip("Count:Q", title="Count"),
+                                ],
+                            )
+                            .add_params(hover_bar)
+                            .properties(height=320)
                         )
-                        .add_params(hover_bar)
-                        .properties(height=330)
-                    )
-                    st.altair_chart(bar_grade, use_container_width=True)
-                else:
-                    st.caption("No grade data available for the selected filters.")
+                        st.altair_chart(bar_grade, use_container_width=True)
+                    else:
+                        st.caption("No grade data available for the selected filters.")
 
             with ch_col2:
-                st.markdown("##### 📈 Monthly & Cumulative Session Completion Trend")
-                if not conducted_df.empty:
-                    trend_df = (
-                        conducted_df.groupby(["Month", "Month_Label"], as_index=False)
-                        .size()
-                        .rename(columns={"size": "Monthly Sessions"})
-                        .sort_values("Month")
-                    )
-                    trend_df["Cumulative Sessions"] = trend_df["Monthly Sessions"].cumsum()
-                    trend_long = trend_df.melt(
-                        id_vars=["Month", "Month_Label"],
-                        value_vars=["Monthly Sessions", "Cumulative Sessions"],
-                        var_name="Series",
-                        value_name="Sessions",
-                    )
-                    month_order = trend_df["Month_Label"].tolist()
+                with st.container(border=True):
+                    st.markdown("##### 📈 Monthly & Cumulative Session Completion Trend")
+                    if not conducted_df.empty:
+                        trend_df = (
+                            conducted_df.groupby(["Month", "Month_Label"], as_index=False)
+                            .size()
+                            .rename(columns={"size": "Monthly Sessions"})
+                            .sort_values("Month")
+                        )
+                        trend_df["Cumulative Sessions"] = trend_df["Monthly Sessions"].cumsum()
+                        trend_long = trend_df.melt(
+                            id_vars=["Month", "Month_Label"],
+                            value_vars=["Monthly Sessions", "Cumulative Sessions"],
+                            var_name="Series",
+                            value_name="Sessions",
+                        )
+                        month_order = trend_df["Month_Label"].tolist()
 
-                    hover_pt = alt.selection_point(
-                        fields=["Month_Label"],
-                        on="pointerover",
-                        clear="pointerout",
-                        nearest=True,
-                        empty=False,
-                    )
-                    base_trend = alt.Chart(trend_long).encode(
-                        x=alt.X("Month_Label:N", sort=month_order, title="Month", axis=alt.Axis(labelAngle=0)),
-                    )
-                    lines = base_trend.mark_line(strokeWidth=3).encode(
-                        y=alt.Y("Sessions:Q", title="Sessions Delivered"),
-                        color=alt.Color(
-                            "Series:N",
-                            scale=alt.Scale(
-                                domain=["Monthly Sessions", "Cumulative Sessions"],
-                                range=["#f58220", "#1f3c68"],
-                            ),
-                            legend=alt.Legend(orient="top", title=None),
-                        ),
-                    )
-                    points = (
-                        base_trend.mark_circle(stroke="#ffffff", strokeWidth=2, cursor="pointer")
-                        .encode(
-                            y=alt.Y("Sessions:Q"),
+                        hover_pt = alt.selection_point(
+                            fields=["Month_Label"],
+                            on="pointerover",
+                            clear="pointerout",
+                            nearest=True,
+                            empty=False,
+                        )
+                        base_trend = alt.Chart(trend_long).encode(
+                            x=alt.X("Month_Label:N", sort=month_order, title="Month", axis=alt.Axis(labelAngle=0)),
+                        )
+                        lines = base_trend.mark_line(strokeWidth=3).encode(
+                            y=alt.Y("Sessions:Q", title="Sessions Delivered"),
                             color=alt.Color(
                                 "Series:N",
                                 scale=alt.Scale(
                                     domain=["Monthly Sessions", "Cumulative Sessions"],
-                                    range=["#f58220", "#1f3c68"],
-                                ),
-                            ),
-                            size=alt.condition(hover_pt, alt.value(280), alt.value(80)),
-                            tooltip=[
-                                alt.Tooltip("Month_Label:N", title="Month"),
-                                alt.Tooltip("Series:N", title="Metric"),
-                                alt.Tooltip("Sessions:Q", title="Sessions"),
-                            ],
-                        )
-                        .add_params(hover_pt)
-                    )
-                    hover_rule = (
-                        alt.Chart(trend_df)
-                        .mark_rule(color="#94a3b8", strokeDash=[4, 4], strokeWidth=1.5)
-                        .encode(
-                            x=alt.X("Month_Label:N", sort=month_order),
-                            opacity=alt.condition(hover_pt, alt.value(0.9), alt.value(0)),
-                            tooltip=[
-                                alt.Tooltip("Month_Label:N", title="Month"),
-                                alt.Tooltip("Monthly Sessions:Q", title="Monthly Sessions"),
-                                alt.Tooltip("Cumulative Sessions:Q", title="YTD Cumulative"),
-                            ],
-                        )
-                    )
-                    st.altair_chart((lines + hover_rule + points).properties(height=330), use_container_width=True)
-                else:
-                    st.caption("Zero conducted sessions in the selected filter range.")
-
-            # ── Row 2 of Interactive Charts: Exact-Angle Donut Pop-Out & Stacked Bar Pop-Out ──
-            ch_col3, ch_col4 = st.columns(2)
-
-            with ch_col3:
-                st.markdown("##### 🍩 Sub-Module Distribution (Unique Activities)")
-                if not valid_act_df.empty:
-                    dedup_sub = valid_act_df.drop_duplicates(subset=["Grade", "Activity_Key"])
-                    sub_counts = (
-                        dedup_sub.groupby("Sub_Module", as_index=False)
-                        .size()
-                        .rename(columns={"size": "Activities"})
-                        .sort_values(["Activities", "Sub_Module"], ascending=[False, True])
-                        .reset_index(drop=True)
-                    )
-                    sub_counts["Rank"] = sub_counts.index
-                    total_sub_acts = max(1, int(sub_counts["Activities"].sum()))
-                    sub_counts["Share"] = (sub_counts["Activities"] / total_sub_acts * 100).round(1).astype(str) + "%"
-
-                    sub_domain = sub_counts["Sub_Module"].tolist()
-                    sub_palette = [
-                        "#1f3c68", "#f58220", "#2563eb", "#10b981", "#8b5cf6",
-                        "#ec4899", "#06b6d4", "#eab308", "#ef4444", "#14b8a6",
-                        "#6366f1", "#f97316", "#84cc16", "#a855f7", "#0284c7",
-                        "#d946ef", "#059669", "#dc2626", "#475569", "#78716c",
-                    ]
-                    color_range = [sub_palette[i % len(sub_palette)] for i in range(len(sub_domain))]
-
-                    hover_slice = alt.selection_point(
-                        fields=["Sub_Module"],
-                        on="pointerover",
-                        clear="pointerout",
-                        empty=False,
-                    )
-                    base_donut = alt.Chart(sub_counts).encode(
-                        theta=alt.Theta("Activities:Q", stack=True),
-                        order=alt.Order("Rank:Q", sort="ascending"),
-                        color=alt.Color(
-                            "Sub_Module:N",
-                            title="Sub Module",
-                            scale=alt.Scale(domain=sub_domain, range=color_range),
-                        ),
-                        tooltip=[
-                            alt.Tooltip("Sub_Module:N", title="Sub Module"),
-                            alt.Tooltip("Activities:Q", title="Unique Activities"),
-                            alt.Tooltip("Share:N", title="Share"),
-                        ],
-                    )
-                    donut_main = base_donut.mark_arc(
-                        innerRadius=54,
-                        outerRadius=108,
-                        padAngle=0.02,
-                        cornerRadius=4,
-                    ).encode(
-                        fillOpacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.84)),
-                    )
-                    # Unfiltered full-dataset arc layer keeps identical start/end angles for every slice
-                    donut_pop = (
-                        base_donut.mark_arc(
-                            innerRadius=50,
-                            outerRadius=128,
-                            padAngle=0.02,
-                            cornerRadius=5,
-                            stroke="#ffffff",
-                            strokeWidth=2.5,
-                            cursor="pointer",
-                        )
-                        .encode(
-                            fillOpacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.001)),
-                            strokeOpacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.0)),
-                        )
-                        .add_params(hover_slice)
-                    )
-                    donut_chart = (donut_main + donut_pop).properties(height=330)
-                    st.altair_chart(donut_chart, use_container_width=True)
-                else:
-                    st.caption("No sub-module activity data for the selected filters.")
-
-            with ch_col4:
-                st.markdown("##### 🧱 STEAM Module Mix Across Grades")
-                if not valid_act_df.empty:
-                    dedup_mod = valid_act_df.drop_duplicates(subset=["Grade", "Activity_Key"])
-                    mod_grade_df = (
-                        dedup_mod.groupby(["Grade", "Module"], as_index=False)
-                        .size()
-                        .rename(columns={"size": "Activities"})
-                    )
-                    hover_stack = alt.selection_point(
-                        on="pointerover",
-                        clear="pointerout",
-                        empty=False,
-                    )
-                    stacked_mod = (
-                        alt.Chart(mod_grade_df)
-                        .mark_bar(
-                            cornerRadiusTopLeft=3,
-                            cornerRadiusTopRight=3,
-                            stroke="#0f172a",
-                            cursor="pointer",
-                        )
-                        .encode(
-                            x=alt.X("Grade:N", sort=active_grades, title="Grade", axis=alt.Axis(labelAngle=0)),
-                            y=alt.Y("Activities:Q", title="Unique Activities"),
-                            color=alt.Color(
-                                "Module:N",
-                                scale=alt.Scale(
-                                    range=["#1f3c68", "#f58220", "#0284c7", "#16a34a", "#7c3aed"]
+                                    range=["#e86a17", "#4c4975"],
                                 ),
                                 legend=alt.Legend(orient="top", title=None),
                             ),
-                            fillOpacity=alt.condition(hover_stack, alt.value(1.0), alt.value(0.78)),
-                            strokeWidth=alt.condition(hover_stack, alt.value(3.5), alt.value(0)),
+                        )
+                        points = (
+                            base_trend.mark_circle(stroke="#ffffff", strokeWidth=2, cursor="pointer")
+                            .encode(
+                                y=alt.Y("Sessions:Q"),
+                                color=alt.Color(
+                                    "Series:N",
+                                    scale=alt.Scale(
+                                        domain=["Monthly Sessions", "Cumulative Sessions"],
+                                        range=["#e86a17", "#4c4975"],
+                                    ),
+                                ),
+                                size=alt.condition(hover_pt, alt.value(280), alt.value(80)),
+                                tooltip=[
+                                    alt.Tooltip("Month_Label:N", title="Month"),
+                                    alt.Tooltip("Series:N", title="Metric"),
+                                    alt.Tooltip("Sessions:Q", title="Sessions"),
+                                ],
+                            )
+                            .add_params(hover_pt)
+                        )
+                        hover_rule = (
+                            alt.Chart(trend_df)
+                            .mark_rule(color="#d6c7b8", strokeDash=[4, 4], strokeWidth=1.5)
+                            .encode(
+                                x=alt.X("Month_Label:N", sort=month_order),
+                                opacity=alt.condition(hover_pt, alt.value(0.9), alt.value(0)),
+                                tooltip=[
+                                    alt.Tooltip("Month_Label:N", title="Month"),
+                                    alt.Tooltip("Monthly Sessions:Q", title="Monthly Sessions"),
+                                    alt.Tooltip("Cumulative Sessions:Q", title="YTD Cumulative"),
+                                ],
+                            )
+                        )
+                        st.altair_chart((lines + hover_rule + points).properties(height=320), use_container_width=True)
+                    else:
+                        st.caption("Zero conducted sessions in the selected filter range.")
+
+            # ── Row 2 of Interactive Studio Charts ──
+            ch_col3, ch_col4 = st.columns(2)
+
+            with ch_col3:
+                with st.container(border=True):
+                    st.markdown("##### 🍩 Sub-Module Distribution (Unique Activities)")
+                    if not valid_act_df.empty:
+                        dedup_sub = valid_act_df.drop_duplicates(subset=["Grade", "Activity_Key"])
+                        sub_counts = (
+                            dedup_sub.groupby("Sub_Module", as_index=False)
+                            .size()
+                            .rename(columns={"size": "Activities"})
+                            .sort_values(["Activities", "Sub_Module"], ascending=[False, True])
+                            .reset_index(drop=True)
+                        )
+                        sub_counts["Rank"] = sub_counts.index
+                        total_sub_acts = max(1, int(sub_counts["Activities"].sum()))
+                        sub_counts["Share"] = (sub_counts["Activities"] / total_sub_acts * 100).round(1).astype(str) + "%"
+
+                        sub_domain = sub_counts["Sub_Module"].tolist()
+                        sub_palette = [
+                            "#e86a17", "#4c4975", "#2563eb", "#10b981", "#f59e0b",
+                            "#8b5cf6", "#ec4899", "#06b6d4", "#ef4444", "#14b8a6",
+                            "#6366f1", "#f97316", "#84cc16", "#a855f7", "#0284c7",
+                            "#d946ef", "#059669", "#dc2626", "#57534e", "#171821",
+                        ]
+                        color_range = [sub_palette[i % len(sub_palette)] for i in range(len(sub_domain))]
+
+                        hover_slice = alt.selection_point(
+                            fields=["Sub_Module"],
+                            on="pointerover",
+                            clear="pointerout",
+                            empty=False,
+                        )
+                        base_donut = alt.Chart(sub_counts).encode(
+                            theta=alt.Theta("Activities:Q", stack=True),
+                            order=alt.Order("Rank:Q", sort="ascending"),
+                            color=alt.Color(
+                                "Sub_Module:N",
+                                title="Sub Module",
+                                scale=alt.Scale(domain=sub_domain, range=color_range),
+                            ),
                             tooltip=[
-                                alt.Tooltip("Grade:N", title="Grade"),
-                                alt.Tooltip("Module:N", title="Module"),
+                                alt.Tooltip("Sub_Module:N", title="Sub Module"),
                                 alt.Tooltip("Activities:Q", title="Unique Activities"),
+                                alt.Tooltip("Share:N", title="Share"),
                             ],
                         )
-                        .add_params(hover_stack)
-                        .properties(height=330)
-                    )
-                    st.altair_chart(stacked_mod, use_container_width=True)
-                else:
-                    st.caption("No module distribution data for the selected filters.")
+                        donut_main = base_donut.mark_arc(
+                            innerRadius=54,
+                            outerRadius=108,
+                            padAngle=0.02,
+                            cornerRadius=4,
+                        ).encode(
+                            fillOpacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.84)),
+                        )
+                        donut_pop = (
+                            base_donut.mark_arc(
+                                innerRadius=50,
+                                outerRadius=128,
+                                padAngle=0.02,
+                                cornerRadius=5,
+                                stroke="#ffffff",
+                                strokeWidth=2.5,
+                                cursor="pointer",
+                            )
+                            .encode(
+                                fillOpacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.001)),
+                                strokeOpacity=alt.condition(hover_slice, alt.value(1.0), alt.value(0.0)),
+                            )
+                            .add_params(hover_slice)
+                        )
+                        donut_chart = (donut_main + donut_pop).properties(height=320)
+                        st.altair_chart(donut_chart, use_container_width=True)
+                    else:
+                        st.caption("No sub-module activity data for the selected filters.")
+
+            with ch_col4:
+                with st.container(border=True):
+                    st.markdown("##### 🧱 STEAM Module Mix Across Grades")
+                    if not valid_act_df.empty:
+                        dedup_mod = valid_act_df.drop_duplicates(subset=["Grade", "Activity_Key"])
+                        mod_grade_df = (
+                            dedup_mod.groupby(["Grade", "Module"], as_index=False)
+                            .size()
+                            .rename(columns={"size": "Activities"})
+                        )
+                        hover_stack = alt.selection_point(
+                            on="pointerover",
+                            clear="pointerout",
+                            empty=False,
+                        )
+                        stacked_mod = (
+                            alt.Chart(mod_grade_df)
+                            .mark_bar(
+                                cornerRadiusTopLeft=4,
+                                cornerRadiusTopRight=4,
+                                stroke="#171821",
+                                cursor="pointer",
+                            )
+                            .encode(
+                                x=alt.X("Grade:N", sort=active_grades, title="Grade", axis=alt.Axis(labelAngle=0)),
+                                y=alt.Y("Activities:Q", title="Unique Activities"),
+                                color=alt.Color(
+                                    "Module:N",
+                                    scale=alt.Scale(
+                                        range=["#e86a17", "#4c4975", "#0284c7", "#16a34a", "#f59e0b"]
+                                    ),
+                                    legend=alt.Legend(orient="top", title=None),
+                                ),
+                                fillOpacity=alt.condition(hover_stack, alt.value(1.0), alt.value(0.8)),
+                                strokeWidth=alt.condition(hover_stack, alt.value(3.2), alt.value(0)),
+                                tooltip=[
+                                    alt.Tooltip("Grade:N", title="Grade"),
+                                    alt.Tooltip("Module:N", title="Module"),
+                                    alt.Tooltip("Activities:Q", title="Unique Activities"),
+                                ],
+                            )
+                            .add_params(hover_stack)
+                            .properties(height=320)
+                        )
+                        st.altair_chart(stacked_mod, use_container_width=True)
+                    else:
+                        st.caption("No module distribution data for the selected filters.")
 
             # ── Interactive Session Drill-Down Table & CSV Download ──
             with st.expander(f"📋 View & Export Filtered Session Records ({len(filt_sess)} rows)", expanded=False):
@@ -2877,8 +3138,6 @@ with tab_advisor:
             m_c3.metric("Distinct Activities Tracked", unique_activities_master)
             m_c4.metric("PTM Showcase Star Sessions", ptm_stars_count)
 
-            st.divider()
-
             adv_mode1, adv_mode2 = st.tabs([
                 "🧪 Pre-Class Activity Execution Brief",
                 "🏫 School Catch-Up & Pacing Roadmap",
@@ -2886,316 +3145,320 @@ with tab_advisor:
 
             # ── MODE 1: PRE-CLASS EXECUTION BRIEF ──
             with adv_mode1:
-                st.markdown("#### Prepare Before Walking Into Class")
-                if conducted_master.empty:
-                    st.caption("No conducted activities recorded in the Master Sheet yet.")
-                else:
-                    valid_acts = conducted_master[
-                        conducted_master["Activity_Performed"].astype(str).str.strip() != ""
-                    ].copy()
-                    valid_acts["Grade"] = valid_acts["Grade"].astype(str).str.strip()
-                    valid_acts["Activity_Performed"] = valid_acts["Activity_Performed"].astype(str).str.strip()
+                with st.container(border=True):
+                    st.markdown("#### Prepare Before Walking Into Class")
+                    if conducted_master.empty:
+                        st.caption("No conducted activities recorded in the Master Sheet yet.")
+                    else:
+                        valid_acts = conducted_master[
+                            conducted_master["Activity_Performed"].astype(str).str.strip() != ""
+                        ].copy()
+                        valid_acts["Grade"] = valid_acts["Grade"].astype(str).str.strip()
+                        valid_acts["Activity_Performed"] = valid_acts["Activity_Performed"].astype(str).str.strip()
 
-                    sel_c1, sel_c2 = st.columns([1, 2])
-                    avail_grades = sorted(
-                        [g for g in valid_acts["Grade"].unique() if g in ROMAN_GRADES],
-                        key=lambda x: ROMAN_GRADES.index(x),
-                    )
-                    grade_filter_opts = ["All Grades"] + avail_grades
-                    with sel_c1:
-                        chosen_grade = st.selectbox("Filter by Grade", grade_filter_opts)
-
-                    filtered_acts = (
-                        valid_acts
-                        if chosen_grade == "All Grades"
-                        else valid_acts[valid_acts["Grade"] == chosen_grade]
-                    )
-                    activity_choices = sorted(filtered_acts["Activity_Performed"].unique())
-                    with sel_c2:
-                        chosen_activity = st.selectbox("Select Upcoming Activity", activity_choices)
-
-                    if chosen_activity:
-                        act_rows = filtered_acts[filtered_acts["Activity_Performed"] == chosen_activity]
-                        schools_ran = act_rows["School_Name"].nunique()
-                        sessions_ran = len(act_rows)
-                        sub_mod_lbl = (
-                            act_rows["Sub_Module"].dropna().astype(str).mode().iloc[0]
-                            if not act_rows["Sub_Module"].dropna().empty
-                            else "—"
+                        sel_c1, sel_c2 = st.columns([1, 2])
+                        avail_grades = sorted(
+                            [g for g in valid_acts["Grade"].unique() if g in ROMAN_GRADES],
+                            key=lambda x: ROMAN_GRADES.index(x),
                         )
-                        mod_lbl = (
-                            act_rows["Module"].dropna().astype(str).mode().iloc[0]
-                            if not act_rows["Module"].dropna().empty
-                            else "—"
+                        grade_filter_opts = ["All Grades"] + avail_grades
+                        with sel_c1:
+                            chosen_grade = st.selectbox("Filter by Grade", grade_filter_opts)
+
+                        filtered_acts = (
+                            valid_acts
+                            if chosen_grade == "All Grades"
+                            else valid_acts[valid_acts["Grade"] == chosen_grade]
                         )
-                        stu_nums = pd.to_numeric(act_rows["Students_Count"], errors="coerce").dropna()
-                        stu_nums = stu_nums[stu_nums > 0]
-                        avg_students = round(float(stu_nums.mean())) if not stu_nums.empty else 0
+                        activity_choices = sorted(filtered_acts["Activity_Performed"].unique())
+                        with sel_c2:
+                            chosen_activity = st.selectbox("Select Upcoming Activity", activity_choices)
 
-                        b1, b2, b3, b4 = st.columns(4)
-                        b1.metric("Schools Executed", schools_ran)
-                        b2.metric("Total Sessions Logged", sessions_ran)
-                        b3.metric("Avg. Class Size", avg_students if avg_students > 0 else "—")
-                        b4.metric("Module / Sub-Module", f"{sub_mod_lbl}")
+                        if chosen_activity:
+                            act_rows = filtered_acts[filtered_acts["Activity_Performed"] == chosen_activity]
+                            schools_ran = act_rows["School_Name"].nunique()
+                            sessions_ran = len(act_rows)
+                            sub_mod_lbl = (
+                                act_rows["Sub_Module"].dropna().astype(str).mode().iloc[0]
+                                if not act_rows["Sub_Module"].dropna().empty
+                                else "—"
+                            )
+                            mod_lbl = (
+                                act_rows["Module"].dropna().astype(str).mode().iloc[0]
+                                if not act_rows["Module"].dropna().empty
+                                else "—"
+                            )
+                            stu_nums = pd.to_numeric(act_rows["Students_Count"], errors="coerce").dropna()
+                            stu_nums = stu_nums[stu_nums > 0]
+                            avg_students = round(float(stu_nums.mean())) if not stu_nums.empty else 0
 
-                        intent_series = act_rows["Comment_Intention"].astype(str).tolist()
-                        pitfall_intents = [
-                            ic for ic in intent_series
-                            if ic in {
-                                "Hardware / Kit Bottleneck",
-                                "Time / Pacing Crunch",
-                                "Concept Difficulty",
-                                "Infrastructure / Lab Issue",
-                            }
-                        ]
-                        pitfall_counts = Counter(pitfall_intents)
+                            b1, b2, b3, b4 = st.columns(4)
+                            b1.metric("Schools Executed", schools_ran)
+                            b2.metric("Total Sessions Logged", sessions_ran)
+                            b3.metric("Avg. Class Size", avg_students if avg_students > 0 else "—")
+                            b4.metric("Module / Sub-Module", f"{sub_mod_lbl}")
 
-                        advice_col1, advice_col2 = st.columns(2)
-                        with advice_col1:
-                            st.markdown("##### ⚠️ Watch-Outs & Pre-Class Prep Tips")
-                            if pitfall_counts:
-                                for p_cat, p_cnt in pitfall_counts.most_common():
-                                    sample_signals = act_rows[act_rows["Comment_Intention"] == p_cat]["Execution_Signal"].dropna().unique().tolist()
-                                    sample_negs = list(dict.fromkeys(
-                                        re.sub(r"\s+", " ", x.strip())
-                                        for x in act_rows[act_rows["Comment_Intention"] == p_cat]["Negative_Feedback"].astype(str).tolist()
-                                        if x.strip() and x.strip().lower() != "nan"
-                                    ))
-                                    sig_text = sample_signals[0] if sample_signals else ""
-                                    quote_text = f'<br><em>Teacher note: "{sample_negs[0]}"</em>' if sample_negs else ""
-                                    st.markdown(
-                                        f"""
-                                        <div class="advisor-card">
-                                        <strong>{p_cat}</strong> (reported {p_cnt} time(s))<br>
-                                        {sig_text}{quote_text}
-                                        </div>
-                                        """,
-                                        unsafe_allow_html=True,
+                            intent_series = act_rows["Comment_Intention"].astype(str).tolist()
+                            pitfall_intents = [
+                                ic for ic in intent_series
+                                if ic in {
+                                    "Hardware / Kit Bottleneck",
+                                    "Time / Pacing Crunch",
+                                    "Concept Difficulty",
+                                    "Infrastructure / Lab Issue",
+                                }
+                            ]
+                            pitfall_counts = Counter(pitfall_intents)
+
+                            advice_col1, advice_col2 = st.columns(2)
+                            with advice_col1:
+                                st.markdown("##### ⚠️ Watch-Outs & Pre-Class Prep Tips")
+                                if pitfall_counts:
+                                    for p_cat, p_cnt in pitfall_counts.most_common():
+                                        sample_signals = act_rows[act_rows["Comment_Intention"] == p_cat]["Execution_Signal"].dropna().unique().tolist()
+                                        sample_negs = list(dict.fromkeys(
+                                            re.sub(r"\s+", " ", x.strip())
+                                            for x in act_rows[act_rows["Comment_Intention"] == p_cat]["Negative_Feedback"].astype(str).tolist()
+                                            if x.strip() and x.strip().lower() != "nan"
+                                        ))
+                                        sig_text = sample_signals[0] if sample_signals else ""
+                                        quote_text = f'<br><em>Teacher note: "{sample_negs[0]}"</em>' if sample_negs else ""
+                                        st.markdown(
+                                            f"""
+                                            <div class="advisor-card">
+                                            <strong>{p_cat}</strong> (reported {p_cnt} time(s))<br>
+                                            {sig_text}{quote_text}
+                                            </div>
+                                            """,
+                                            unsafe_allow_html=True,
+                                        )
+                                else:
+                                    st.success(
+                                        f"✅ **Smooth Track Record:** Across {sessions_ran} logged session(s) in "
+                                        f"**{mod_lbl} ({sub_mod_lbl})**, teachers reported zero hardware, timing, or concept blockers."
                                     )
-                            else:
-                                st.success(
-                                    f"✅ **Smooth Track Record:** Across {sessions_ran} logged session(s) in "
-                                    f"**{mod_lbl} ({sub_mod_lbl})**, teachers reported zero hardware, timing, or concept blockers."
-                                )
 
-                        with advice_col2:
-                            st.markdown("##### 🌟 What Worked Well in Classrooms")
-                            note_counts: Counter[tuple[str, str, str]] = Counter()
-                            for _, r in act_rows.iterrows():
-                                pos_txt = str(r["Positive_Feedback"]).strip()
-                                if pos_txt and pos_txt.lower() not in {"nan", "none", "-", "good", "ok"}:
-                                    norm_key = (
-                                        str(r["School_Name"]).strip(),
-                                        str(r["Grade"]).strip(),
-                                        re.sub(r"\s+", " ", pos_txt),
-                                    )
-                                    note_counts[norm_key] += 1
+                            with advice_col2:
+                                st.markdown("##### 🌟 What Worked Well in Classrooms")
+                                note_counts: Counter[tuple[str, str, str]] = Counter()
+                                for _, r in act_rows.iterrows():
+                                    pos_txt = str(r["Positive_Feedback"]).strip()
+                                    if pos_txt and pos_txt.lower() not in {"nan", "none", "-", "good", "ok"}:
+                                        norm_key = (
+                                            str(r["School_Name"]).strip(),
+                                            str(r["Grade"]).strip(),
+                                            re.sub(r"\s+", " ", pos_txt),
+                                        )
+                                        note_counts[norm_key] += 1
 
-                            if note_counts:
-                                for (sch_n, grd_n, pos_n), repeat_cnt in list(note_counts.items())[:5]:
-                                    sec_badge = f" · <em>{repeat_cnt} sections</em>" if repeat_cnt > 1 else ""
-                                    st.markdown(
-                                        f"""
-                                        <div class="info-card">
-                                        <strong>{sch_n} (Grade {grd_n}{sec_badge}):</strong> "{pos_n}"
-                                        </div>
-                                        """,
-                                        unsafe_allow_html=True,
-                                    )
-                            else:
-                                st.caption("No detailed positive reflections logged for this activity yet.")
+                                if note_counts:
+                                    for (sch_n, grd_n, pos_n), repeat_cnt in list(note_counts.items())[:5]:
+                                        sec_badge = f" · <em>{repeat_cnt} sections</em>" if repeat_cnt > 1 else ""
+                                        st.markdown(
+                                            f"""
+                                            <div class="info-card">
+                                            <strong>{sch_n} (Grade {grd_n}{sec_badge}):</strong> "{pos_n}"
+                                            </div>
+                                            """,
+                                            unsafe_allow_html=True,
+                                        )
+                                else:
+                                    st.caption("No detailed positive reflections logged for this activity yet.")
 
             # ── MODE 2: SCHOOL CATCH-UP & PACING ROADMAP ──
             with adv_mode2:
-                st.markdown("#### School-Specific Next-Month Priorities & Catch-Up Plan")
-                if master_curr_df.empty and master_sessions_df.empty:
-                    st.caption("Sync at least one school workbook to generate catch-up recommendations.")
-                else:
-                    schools_avail = sorted(
-                        set(
-                            (master_curr_df["School_Name"].dropna().astype(str).tolist() if not master_curr_df.empty else [])
-                            + (master_sessions_df["School_Name"].dropna().astype(str).tolist() if not master_sessions_df.empty else [])
-                        )
-                    )
-                    default_sch_idx = 0
-                    if "generated_report" in st.session_state:
-                        last_sch = st.session_state["generated_report"].get("school_name", "")
-                        if last_sch in schools_avail:
-                            default_sch_idx = schools_avail.index(last_sch)
-
-                    sc1, sc2 = st.columns([2, 1])
-                    with sc1:
-                        target_school = st.selectbox("Select School", schools_avail, index=default_sch_idx)
-
-                    ay_avail = sorted(
-                        set(
-                            (master_curr_df[master_curr_df["School_Name"] == target_school]["Academic_Year"].dropna().astype(str).tolist() if not master_curr_df.empty else [])
-                            + (master_sessions_df[master_sessions_df["School_Name"] == target_school]["Academic_Year"].dropna().astype(str).tolist() if not master_sessions_df.empty else [])
-                        )
-                    )
-                    with sc2:
-                        target_ay = st.selectbox("Academic Year", ay_avail if ay_avail else ["2026-27"])
-
-                    sch_curr = (
-                        master_curr_df[
-                            (master_curr_df["School_Name"] == target_school)
-                            & (master_curr_df["Academic_Year"] == target_ay)
-                        ].copy()
-                        if not master_curr_df.empty
-                        else pd.DataFrame()
-                    )
-                    sch_sess = (
-                        master_sessions_df[
-                            (master_sessions_df["School_Name"] == target_school)
-                            & (master_sessions_df["Academic_Year"] == target_ay)
-                        ].copy()
-                        if not master_sessions_df.empty
-                        else pd.DataFrame()
-                    )
-
-                    if not sch_curr.empty:
-                        total_lessons = len(sch_curr)
-                        done_lessons = int((sch_curr["Is_Completed"].astype(str).str.upper() == "YES").sum())
-                        pending_df = sch_curr[sch_curr["Is_Completed"].astype(str).str.upper() != "YES"].copy()
-                        disrupted_count = (
-                            int(sch_sess["Status"].isin(["No-Show", "Holiday / Exam Block"]).sum())
-                            if not sch_sess.empty
-                            else 0
-                        )
-
-                        p1, p2, p3 = st.columns(3)
-                        p1.metric("Curriculum Completed", f"{done_lessons} / {total_lessons} lessons")
-                        p2.metric("Pending Lessons to Schedule", len(pending_df))
-                        p3.metric("No-Shows / Holiday Blocks", disrupted_count)
-
-                        if disrupted_count > 0:
-                            st.warning(
-                                f"📅 **Pacing Recommendation:** **{target_school}** logged **{disrupted_count}** "
-                                "No-Show / Holiday row(s) this session. Consider pairing a **Conceptual** activity "
-                                "with a short **Life Skills** activity in a 60-minute block to recover lost lab periods."
-                            )
-
-                        if not pending_df.empty:
-                            st.markdown("##### 📋 Recommended Next Activities to Execute (Pending in Curriculum)")
-                            pending_df["_g_sort"] = pending_df["Grade"].apply(
-                                lambda g: ROMAN_GRADES.index(str(g).strip()) if str(g).strip() in ROMAN_GRADES else 99
-                            )
-                            pending_sorted = pending_df.sort_values(["_g_sort", "Sub_Module", "Lesson_Plan"])
-                            display_pending = pending_sorted[["Grade", "Module", "Sub_Module", "Lesson_Plan"]].rename(
-                                columns={
-                                    "Sub_Module": "Sub Module",
-                                    "Lesson_Plan": "Recommended Next Activity",
-                                }
-                            )
-                            st.dataframe(display_pending, use_container_width=True, hide_index=True)
-                        else:
-                            st.success("🎉 All planned curriculum lessons for this school are marked completed!")
+                with st.container(border=True):
+                    st.markdown("#### School-Specific Next-Month Priorities & Catch-Up Plan")
+                    if master_curr_df.empty and master_sessions_df.empty:
+                        st.caption("Sync at least one school workbook to generate catch-up recommendations.")
                     else:
-                        st.info("No curriculum tab rows synced yet for this school and academic year.")
+                        schools_avail = sorted(
+                            set(
+                                (master_curr_df["School_Name"].dropna().astype(str).tolist() if not master_curr_df.empty else [])
+                                + (master_sessions_df["School_Name"].dropna().astype(str).tolist() if not master_sessions_df.empty else [])
+                            )
+                        )
+                        default_sch_idx = 0
+                        if "generated_report" in st.session_state:
+                            last_sch = st.session_state["generated_report"].get("school_name", "")
+                            if last_sch in schools_avail:
+                                default_sch_idx = schools_avail.index(last_sch)
+
+                        sc1, sc2 = st.columns([2, 1])
+                        with sc1:
+                            target_school = st.selectbox("Select School", schools_avail, index=default_sch_idx)
+
+                        ay_avail = sorted(
+                            set(
+                                (master_curr_df[master_curr_df["School_Name"] == target_school]["Academic_Year"].dropna().astype(str).tolist() if not master_curr_df.empty else [])
+                                + (master_sessions_df[master_sessions_df["School_Name"] == target_school]["Academic_Year"].dropna().astype(str).tolist() if not master_sessions_df.empty else [])
+                            )
+                        )
+                        with sc2:
+                            target_ay = st.selectbox("Academic Year", ay_avail if ay_avail else ["2026-27"])
+
+                        sch_curr = (
+                            master_curr_df[
+                                (master_curr_df["School_Name"] == target_school)
+                                & (master_curr_df["Academic_Year"] == target_ay)
+                            ].copy()
+                            if not master_curr_df.empty
+                            else pd.DataFrame()
+                        )
+                        sch_sess = (
+                            master_sessions_df[
+                                (master_sessions_df["School_Name"] == target_school)
+                                & (master_sessions_df["Academic_Year"] == target_ay)
+                            ].copy()
+                            if not master_sessions_df.empty
+                            else pd.DataFrame()
+                        )
+
+                        if not sch_curr.empty:
+                            total_lessons = len(sch_curr)
+                            done_lessons = int((sch_curr["Is_Completed"].astype(str).str.upper() == "YES").sum())
+                            pending_df = sch_curr[sch_curr["Is_Completed"].astype(str).str.upper() != "YES"].copy()
+                            disrupted_count = (
+                                int(sch_sess["Status"].isin(["No-Show", "Holiday / Exam Block"]).sum())
+                                if not sch_sess.empty
+                                else 0
+                            )
+
+                            p1, p2, p3 = st.columns(3)
+                            p1.metric("Curriculum Completed", f"{done_lessons} / {total_lessons} lessons")
+                            p2.metric("Pending Lessons to Schedule", len(pending_df))
+                            p3.metric("No-Shows / Holiday Blocks", disrupted_count)
+
+                            if disrupted_count > 0:
+                                st.warning(
+                                    f"📅 **Pacing Recommendation:** **{target_school}** logged **{disrupted_count}** "
+                                    "No-Show / Holiday row(s) this session. Consider pairing a **Conceptual** activity "
+                                    "with a short **Life Skills** activity in a 60-minute block to recover lost lab periods."
+                                )
+
+                            if not pending_df.empty:
+                                st.markdown("##### 📋 Recommended Next Activities to Execute (Pending in Curriculum)")
+                                pending_df["_g_sort"] = pending_df["Grade"].apply(
+                                    lambda g: ROMAN_GRADES.index(str(g).strip()) if str(g).strip() in ROMAN_GRADES else 99
+                                )
+                                pending_sorted = pending_df.sort_values(["_g_sort", "Sub_Module", "Lesson_Plan"])
+                                display_pending = pending_sorted[["Grade", "Module", "Sub_Module", "Lesson_Plan"]].rename(
+                                    columns={
+                                        "Sub_Module": "Sub Module",
+                                        "Lesson_Plan": "Recommended Next Activity",
+                                    }
+                                )
+                                st.dataframe(display_pending, use_container_width=True, hide_index=True)
+                            else:
+                                st.success("🎉 All planned curriculum lessons for this school are marked completed!")
+                        else:
+                            st.info("No curriculum tab rows synced yet for this school and academic year.")
 
 # ══════════════════════════════════════════════════════════════
 # TAB 4: EDUCATOR GUIDE & SAMPLE TEMPLATE
 # ══════════════════════════════════════════════════════════════
 with tab_guide:
-    st.subheader("How to Generate Your Monthly STEAM Report (No Coding Needed)")
-    st.markdown(
-        """
-        <div class="info-card">
-        <strong>Welcome Educators!</strong> This portal automatically converts your monthly Excel tracker into an 
-        official CognoSpace Executive PDF Report. Just follow these 3 simple steps:
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    with st.container(border=True):
+        st.subheader("How to Generate Your Monthly STEAM Report (No Coding Needed)")
+        st.markdown(
+            """
+            <div class="info-card">
+            <strong>Welcome Educators!</strong> This studio automatically converts your monthly Excel tracker into an 
+            official CognoSpace Executive PDF Report. Just follow these 3 simple steps:
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-    st.markdown(
-        """
-        ### 1. Check Your Excel File (`school_feedback.xlsx`)
-        Before uploading, keep these four simple guidelines in mind:
+        st.markdown(
+            """
+            ### 1. Check Your Excel File (`school_feedback.xlsx`)
+            Before uploading, keep these four simple guidelines in mind:
 - **Tab Names:** Standard naming uses **`Feedback`** for your session log tab and Roman numerals (**`I`**, **`II`**, **`III`**, **`IV`**, **`V`**, **`VI`**, **`VII`**, **`VIII`**, **`IX`**, **`X`**) for grade curriculum tabs — pre-primary classes (`Nursery`, `LKG`, `UKG`, `Mont1`–`Mont3`, `PP1`–`PP2`) are automatically grouped under **`PRE-K`**.
 - **Holidays, Events & Exams (Log All Scheduled Sessions as `0`):** Never leave a date row empty or summarize a holiday/event/exam in a single row without `Class` details. Enter each individual class/period scheduled for that day and mark **`Class Conducted = 0`** so your **Monthly No-Shows** count is 100% accurate.
 - **Date Format & Grade `Done` Cells:** Standard format is **`DD/MM/YYYY`** in `Feedback` and **`Done-DD/MM/YYYY`** in grade tabs — common typos like missing slashes (`05/102026`, `Done-19/082026`) are repaired automatically, while invalid dates are flagged with exact row/column locations.
 - **Official Curriculum Spellings:** `Module` and `Sub Module` names must match the official CognoSpace curriculum master list (`curriculum_master.xlsx`). If any spelling mismatches or date/row errors exist, you can download a complete **Excel Error Checklist** (including a reference sheet of valid names) to fix everything at once.
 
-        ### 2. Fill All Required Details & Upload on the First Tab
+            ### 2. Fill All Required Details & Upload on the First Tab
 - Enter your **School Name**, **Academic Year**, **City / Location**, and **Report Date Range** (both dates within the same month).
 - Upload both your **School Feedback Excel File (`.xlsx`)** and your **School Logo (`.png` / `.jpg`)** — all uploaded files are auto-saved so browser reloads won't lose your work.
 - Optionally upload grade-wise classroom photos for Page 2.
 
-        ### 3. Preview, Verify & Download
+            ### 3. Preview, Verify & Download
 - Click **Generate & Preview Monthly Report**, inspect the Portal Intelligence and full-page preview on screen, tick the verification checkbox, and click **Download Official PDF Report**.
 - Use the **📈 Live Interactive Analytics** tab to filter by date range, grade, section, or module in real time, and the **🎯 Activity Execution Advisor** tab anytime before class to view cross-school execution tips.
-        """
-    )
+            """
+        )
 
-    render_kpi_help_guide(expanded=True)
+        render_kpi_help_guide(expanded=True)
 
-    st.download_button(
-        label="📄 Download Sample Excel Template (school_feedback_template.xlsx)",
-        data=build_sample_excel_bytes(),
-        file_name="school_feedback_template.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
+        st.download_button(
+            label="📄 Download Sample Excel Template (school_feedback_template.xlsx)",
+            data=build_sample_excel_bytes(),
+            file_name="school_feedback_template.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
 
 # ══════════════════════════════════════════════════════════════
 # TAB 5: ABOUT COGNOSPACE
 # ══════════════════════════════════════════════════════════════
 with tab_about:
-    st.subheader("About CognoSpace Experiential Learning")
-    st.markdown(
-        """
-        <div class="info-card">
-        <strong>A BITS-Pilani Alumni Initiative</strong> transforming K–12 classrooms across India through 
-        <strong>360° Experiential &amp; Skill-Based Learning</strong> aligned with the 
-        <strong>National Education Policy (NEP) 2020</strong>.
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    with st.container(border=True):
+        st.subheader("About CognoSpace Experiential Learning")
+        st.markdown(
+            """
+            <div class="info-card">
+            <strong>A BITS-Pilani Alumni Initiative</strong> transforming K–12 classrooms across India through 
+            <strong>360° Experiential &amp; Skill-Based Learning</strong> aligned with the 
+            <strong>National Education Policy (NEP) 2020</strong>.
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Partner Schools", "200+")
-    m2.metric("Students Impacted", "140K+")
-    m3.metric("Hands-On Activities", "650+")
-    m4.metric("States Across India", "10+")
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Partner Schools", "200+")
+        m2.metric("Students Impacted", "140K+")
+        m3.metric("Hands-On Activities", "650+")
+        m4.metric("States Across India", "10+")
 
-    st.markdown(
-        """
-        **CognoSpace Experiential Learning** bridges the gap between textbook theory and real-world 
-        application by setting up and operating state-of-the-art **Composite Skill &amp; STEM Labs** 
-        for Grades III–IX across CBSE, ICSE, Cambridge, and State Board schools.
+        st.markdown(
+            """
+            **CognoSpace Experiential Learning** bridges the gap between textbook theory and real-world 
+            application by setting up and operating state-of-the-art **Composite Skill &amp; STEM Labs** 
+            for Grades III–IX across CBSE, ICSE, Cambridge, and State Board schools.
 
-        ### Core Pillars of the CognoSpace Ecosystem
+            ### Core Pillars of the CognoSpace Ecosystem
 - **Composite Skill &amp; STEM Labs:** Turnkey, collaborative makerspaces equipped with 500+ tools, 700+ STEM kits, tablets, and AR/VR learning capabilities.
 - **R&amp;D-Driven Curriculum (650+ Activities):** Multidisciplinary modules spanning **Conceptual Science &amp; Math**, **Robotics &amp; Engineering** (Mechatronics, IoT, Drones, Hydraulics, 3D Printing), **Artificial Intelligence &amp; Coding**, and **Life Skills &amp; Kaushal Bodh**.
 - **Structured 5-Step Lab Pedagogy:** Every session blends *Visual Learning*, *Hands-On Prototyping*, *Guided Reflection*, *Activity Assessment*, and *At-Home Reinforcement*.
 - **End-to-End Delivery &amp; Educator Support:** Dedicated trained educators, full lab maintenance, monthly academic reviews, PTM showcases, and 24×7 virtual support.
-        """
-    )
-
-    about_img_dir = ROOT / "assets" / "about"
-    local_about_imgs = (
-        sorted(about_img_dir.glob("*.png"))
-        + sorted(about_img_dir.glob("*.jpg"))
-        + sorted(about_img_dir.glob("*.jpeg"))
-        + sorted(about_img_dir.glob("*.webp"))
-        if about_img_dir.exists()
-        else []
-    )
-
-    st.markdown("### CognoSpace Labs &amp; Classrooms in Action")
-    if local_about_imgs:
-        img_cols = st.columns(min(3, len(local_about_imgs)))
-        for idx, img_path in enumerate(local_about_imgs[:6]):
-            with img_cols[idx % len(img_cols)]:
-                caption_text = img_path.stem.replace("_", " ").replace("-", " ").title()
-                st.image(str(img_path), caption=caption_text, use_container_width=True)
-    else:
-        st.info(
-            "💡 **Tip:** Save 3–4 official photos from [cognospace.in](https://cognospace.in/) into "
-            "`assets/about/` in your project folder (for example: `composite_stem_lab.jpg`, "
-            "`robotics_workshop.jpg`, `ar_vr_learning.jpg`) to showcase them directly in this gallery."
+            """
         )
+
+        about_img_dir = ROOT / "assets" / "about"
+        local_about_imgs = (
+            sorted(about_img_dir.glob("*.png"))
+            + sorted(about_img_dir.glob("*.jpg"))
+            + sorted(about_img_dir.glob("*.jpeg"))
+            + sorted(about_img_dir.glob("*.webp"))
+            if about_img_dir.exists()
+            else []
+        )
+
+        st.markdown("### CognoSpace Labs &amp; Classrooms in Action")
+        if local_about_imgs:
+            img_cols = st.columns(min(3, len(local_about_imgs)))
+            for idx, img_path in enumerate(local_about_imgs[:6]):
+                with img_cols[idx % len(img_cols)]:
+                    caption_text = img_path.stem.replace("_", " ").replace("-", " ").title()
+                    st.image(str(img_path), caption=caption_text, use_container_width=True)
+        else:
+            st.info(
+                "💡 **Tip:** Save 3–4 official photos from [cognospace.in](https://cognospace.in/) into "
+                "`assets/about/` in your project folder (for example: `composite_stem_lab.jpg`, "
+                "`robotics_workshop.jpg`, `ar_vr_learning.jpg`) to showcase them directly in this gallery."
+            )
 
 # ── Official CognoSpace Footer ──
 st.markdown(
