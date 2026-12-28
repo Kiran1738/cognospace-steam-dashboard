@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import altair as alt
+import numpy as np
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
@@ -62,22 +63,25 @@ def _load_cognospace_favicon() -> Image.Image | str:
             except Exception:
                 pass
 
-    logo_path = ROOT / "logos" / "company_logo.png"
-    if logo_path.exists():
-        try:
-            img = Image.open(logo_path).convert("RGBA")
-            w, h = img.size
-            emblem_box = img.crop((0, 0, min(w, int(h * 1.08)), h))
-            bbox = emblem_box.getbbox()
-            if bbox:
-                emblem_box = emblem_box.crop(bbox)
-            ew, eh = emblem_box.size
-            side = max(ew, eh)
-            square_icon = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-            square_icon.paste(emblem_box, ((side - ew) // 2, (side - eh) // 2))
-            return square_icon.resize((64, 64), Image.Resampling.LANCZOS)
-        except Exception:
-            pass
+    for logo_path in (
+        ROOT / "logos" / "company_logo.png",
+        ROOT / "logos" / "company_logo_light.png",
+    ):
+        if logo_path.exists():
+            try:
+                img = Image.open(logo_path).convert("RGBA")
+                w, h = img.size
+                emblem_box = img.crop((0, 0, min(w, int(h * 1.08)), h))
+                bbox = emblem_box.getbbox()
+                if bbox:
+                    emblem_box = emblem_box.crop(bbox)
+                ew, eh = emblem_box.size
+                side = max(ew, eh)
+                square_icon = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+                square_icon.paste(emblem_box, ((side - ew) // 2, (side - eh) // 2))
+                return square_icon.resize((64, 64), Image.Resampling.LANCZOS)
+            except Exception:
+                pass
 
     return "🚀"
 
@@ -87,6 +91,60 @@ st.set_page_config(
     page_icon=_load_cognospace_favicon(),
     layout="wide",
 )
+
+
+@st.cache_data(show_spinner=False)
+def _get_ui_logo_data_uri() -> str:
+    """
+    Returns a light-background-friendly CognoSpace logo data URI for the web UI:
+      1. Uses logos/company_logo_light.png (dark 'Space' wordmark) if present.
+      2. Otherwise, auto-converts ONLY the white wordmark pixels ('Space' + underline
+         + 'Experiential Learning') of logos/company_logo.png to dark charcoal (#3c3c3b),
+         preserving the white gears inside the left emblem and leaving the file untouched
+         for the dark-navy A3 PDF report header.
+    """
+    for light_bg_candidate in (
+        ROOT / "logos" / "company_logo_light.png",
+        ROOT / "logos" / "company_logo_dark_text.png",
+        ROOT / "logos" / "cognospace_light.png",
+    ):
+        if light_bg_candidate.exists():
+            return path_to_data_uri(light_bg_candidate)
+
+    fallback_logo = ROOT / "logos" / "company_logo.png"
+    if not fallback_logo.exists():
+        return ""
+
+    img = Image.open(fallback_logo).convert("RGBA")
+    arr = np.array(img).copy()
+    h, w = arr.shape[:2]
+
+    # Find the transparent vertical gap separating the left C-head emblem from the wordmark
+    col_max_a = arr[:, :, 3].max(axis=0)
+    non_empty = np.where(col_max_a > 10)[0]
+    left_edge = int(non_empty[0]) if len(non_empty) else 0
+    search_lo = min(w - 1, left_edge + int(0.65 * h))
+    search_hi = min(w, left_edge + int(1.35 * h))
+    split_x = (
+        search_lo + int(np.argmin(col_max_a[search_lo:search_hi]))
+        if search_hi > search_lo
+        else min(w, h)
+    )
+
+    # Recolor white/light-neutral pixels on the wordmark side to dark charcoal (#3c3c3b)
+    rw = arr[:, split_x:, :]
+    r_ch = rw[:, :, 0].astype(np.int16)
+    b_ch = rw[:, :, 2].astype(np.int16)
+    a_ch = rw[:, :, 3]
+    white_wordmark_mask = (a_ch > 0) & (b_ch > 150) & ((r_ch - b_ch) < 55)
+    rw[white_wordmark_mask, 0] = 60
+    rw[white_wordmark_mask, 1] = 60
+    rw[white_wordmark_mask, 2] = 59
+
+    buf = io.BytesIO()
+    Image.fromarray(arr, mode="RGBA").save(buf, format="PNG")
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{b64}"
 
 
 @st.cache_data(show_spinner=False)
@@ -226,10 +284,10 @@ def enforce_org_login() -> dict[str, str]:
 
     if not st.user.is_logged_in:
         hero_visual_html = _build_login_hero_visual()
-        company_logo_path = ROOT / "logos" / "company_logo.png"
+        ui_logo_uri = _get_ui_logo_data_uri()
         brand_logo_html = (
-            f'<img src="{path_to_data_uri(company_logo_path)}" alt="CognoSpace" style="height:52px; width:auto; display:block; margin-bottom:1.6rem;" />'
-            if company_logo_path.exists()
+            f'<img src="{ui_logo_uri}" alt="CognoSpace" style="height:52px; width:auto; display:block; margin-bottom:1.6rem;" />'
+            if ui_logo_uri
             else '<div style="font-size:1.45rem; font-weight:800; color:#171821; margin-bottom:1.5rem;"><span style="color:#ea580c;">✦</span> CognoSpace</div>'
         )
 
@@ -1802,17 +1860,16 @@ if not draft_id:
     draft_id = uuid.uuid4().hex[:12]
 draft_dir = _get_draft_dir(draft_id)
 
-# ── Top CognoQuest-Style Studio Navbar (Official Logo Left + Charcoal Mode/Account Pill Right) ──
-company_logo_file = ROOT / "logos" / "company_logo.png"
+# ── Top CognoQuest-Style Studio Navbar (Official Light-BG Logo Left + Charcoal Account Pill Right) ──
+ui_logo_uri = _get_ui_logo_data_uri()
 nav_left, nav_right = st.columns([4.1, 1.9], vertical_alignment="center")
 
 with nav_left:
-    if company_logo_file.exists():
-        logo_uri = path_to_data_uri(company_logo_file)
+    if ui_logo_uri:
         st.markdown(
             f'<a href="https://cognospace.in" target="_blank" title="Visit CognoSpace Official Website" '
             f'style="display:inline-flex; align-items:center; text-decoration:none;">'
-            f'<img src="{logo_uri}" alt="CognoSpace Experiential Learning" style="height:50px; width:auto; display:block;" />'
+            f'<img src="{ui_logo_uri}" alt="CognoSpace Experiential Learning" style="height:50px; width:auto; display:block;" />'
             f'</a>',
             unsafe_allow_html=True,
         )
@@ -2332,6 +2389,7 @@ with tab_generate:
                                         gallery_rows.append(full_gallery[cursor : cursor + row_count])
                                         cursor += row_count
 
+                                # Keep dark-BG white-wordmark logo for the dark-navy A3 PDF header
                                 context = {
                                     "school_name": school_name.strip(),
                                     "school_location": school_location.strip(),
