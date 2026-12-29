@@ -42,6 +42,11 @@ from db_sync import (
 from generate_report import calculate_optimal_grid
 from image_utils import build_activity_gallery, path_to_data_uri
 
+try:
+    from hero_animation import render_animated_login_hero
+except ImportError:
+    render_animated_login_hero = None
+
 ROOT = Path(__file__).resolve().parent
 DRAFT_ROOT = ROOT / ".draft_uploads"
 
@@ -150,9 +155,7 @@ def _get_ui_logo_data_uri() -> str:
 @st.cache_data(show_spinner=False)
 def _build_login_hero_visual() -> str:
     """
-    Returns a cached <img> tag using assets/login_hero.(png|jpg|webp) if present,
-    otherwise renders a CognoQuest Studio-inspired warm orbital illustration with
-    floating white status cards showcasing the Excel-to-STEAM Dashboard pipeline.
+    Fallback static SVG orbital hero visual if hero_animation.py is unavailable.
     """
     for candidate in (
         ROOT / "assets" / "login_hero.png",
@@ -165,105 +168,809 @@ def _build_login_hero_visual() -> str:
             return f'<img src="{uri}" alt="CognoSpace STEAM Studio" style="width:100%; height:auto; border-radius:20px; display:block;" />'
 
     svg_markup = """<svg viewBox="0 0 600 360" width="600" height="360" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <radialGradient id="orbFill" cx="50%" cy="50%" r="52%">
-          <stop offset="0%" stop-color="#fde4c8" stop-opacity="0.95"/>
-          <stop offset="72%" stop-color="#fbd8b0" stop-opacity="0.78"/>
-          <stop offset="100%" stop-color="#fffaf5" stop-opacity="0"/>
-        </radialGradient>
-        <linearGradient id="orangeDeck" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#f97316"/>
-          <stop offset="100%" stop-color="#ea580c"/>
-        </linearGradient>
-        <filter id="cardShadow" x="-12%" y="-12%" width="124%" height="132%">
-          <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#171821" flood-opacity="0.08"/>
-        </filter>
-      </defs>
-
-      <!-- Soft Warm Apricot Orbital Circle -->
-      <circle cx="310" cy="184" r="148" fill="url(#orbFill)"/>
-      <circle cx="310" cy="184" r="134" fill="#fde7ce" fill-opacity="0.65" stroke="#f5cfa6" stroke-width="1.5"/>
-      <circle cx="310" cy="184" r="118" fill="none" stroke="#ea580c" stroke-opacity="0.28" stroke-width="1.3" stroke-dasharray="5 5"/>
-
-      <!-- Center STEAM Dashboard Hub Console -->
-      <g transform="translate(185, 96)" filter="url(#cardShadow)">
-        <rect width="250" height="168" rx="16" fill="#ffffff" stroke="#f1e4d6" stroke-width="1.5"/>
-        <!-- Top Studio Bar -->
-        <rect width="250" height="32" rx="16" fill="#171821"/>
-        <rect y="18" width="250" height="14" fill="#171821"/>
-        <circle cx="18" cy="16" r="4.5" fill="#ef4444"/>
-        <circle cx="31" cy="16" r="4.5" fill="#f59e0b"/>
-        <circle cx="44" cy="16" r="4.5" fill="#22c55e"/>
-        <rect x="178" y="8" width="58" height="16" rx="8" fill="url(#orangeDeck)"/>
-        <text x="190" y="19" fill="#ffffff" font-family="sans-serif" font-size="8.5" font-weight="700">● LIVE A3</text>
-
-        <!-- Mini KPI Trio -->
-        <rect x="14" y="42" width="68" height="36" rx="8" fill="#fff7ed" stroke="#fed7aa"/>
-        <text x="22" y="54" fill="#9a3412" font-family="sans-serif" font-size="7" font-weight="700">SESSIONS</text>
-        <text x="22" y="70" fill="#ea580c" font-family="sans-serif" font-size="13" font-weight="800">142</text>
-
-        <rect x="91" y="42" width="68" height="36" rx="8" fill="#f5f3ff" stroke="#ddd6fe"/>
-        <text x="99" y="54" fill="#4c4975" font-family="sans-serif" font-size="7" font-weight="700">ACTIVITIES</text>
-        <text x="99" y="70" fill="#4c4975" font-family="sans-serif" font-size="13" font-weight="800">28</text>
-
-        <rect x="168" y="42" width="68" height="36" rx="8" fill="#ecfdf5" stroke="#bbf7d0"/>
-        <text x="176" y="54" fill="#166534" font-family="sans-serif" font-size="7" font-weight="700">YTD DONE</text>
-        <text x="176" y="70" fill="#16a34a" font-family="sans-serif" font-size="13" font-weight="800">94%</text>
-
-        <!-- Grouped Bar Preview -->
-        <rect x="14" y="88" width="138" height="66" rx="9" fill="#fafaf9" stroke="#ece6df"/>
-        <rect x="26" y="122" width="10" height="22" rx="3" fill="#4c4975"/>
-        <rect x="38" y="112" width="10" height="32" rx="3" fill="#ea580c"/>
-        <rect x="58" y="116" width="10" height="28" rx="3" fill="#4c4975"/>
-        <rect x="70" y="104" width="10" height="40" rx="3" fill="#ea580c"/>
-        <rect x="90" y="114" width="10" height="30" rx="3" fill="#4c4975"/>
-        <rect x="102" y="100" width="10" height="44" rx="3" fill="#ea580c"/>
-        <rect x="122" y="108" width="10" height="36" rx="3" fill="#4c4975"/>
-
-        <!-- Donut Ring Preview -->
-        <rect x="160" y="88" width="76" height="66" rx="9" fill="#fafaf9" stroke="#ece6df"/>
-        <circle cx="198" cy="121" r="19" fill="none" stroke="#4c4975" stroke-width="8" stroke-dasharray="48 120"/>
-        <circle cx="198" cy="121" r="19" fill="none" stroke="#ea580c" stroke-width="8" stroke-dasharray="42 120" stroke-dashoffset="-48"/>
-        <circle cx="198" cy="121" r="19" fill="none" stroke="#10b981" stroke-width="8" stroke-dasharray="30 120" stroke-dashoffset="-90"/>
-      </g>
-
-      <!-- Floating Pill Card 1 (Top-Left): Excel Workbook Validated -->
-      <g transform="translate(24, 54)" filter="url(#cardShadow)">
-        <rect width="184" height="52" rx="14" fill="#ffffff" stroke="#f3e8dc"/>
-        <rect x="10" y="10" width="32" height="32" rx="10" fill="#e0f2fe"/>
-        <text x="20" y="31" fill="#0284c7" font-family="sans-serif" font-size="14" font-weight="800">✓</text>
-        <text x="50" y="24" fill="#171821" font-family="sans-serif" font-size="11" font-weight="700">Workbook Validated</text>
-        <text x="50" y="39" fill="#78716c" font-family="sans-serif" font-size="9.5">Grades III–IX · DD/MM/YYYY</text>
-      </g>
-
-      <!-- Floating Pill Card 2 (Top-Right): Completion Rate 94% -->
-      <g transform="translate(396, 36)" filter="url(#cardShadow)">
-        <rect width="182" height="48" rx="14" fill="#ffffff" stroke="#f3e8dc"/>
-        <rect x="10" y="8" width="32" height="32" rx="10" fill="#dcfce7"/>
-        <circle cx="26" cy="24" r="7" fill="none" stroke="#16a34a" stroke-width="2.2"/>
-        <text x="50" y="29" fill="#171821" font-family="sans-serif" font-size="11.5" font-weight="700">Curriculum · 94%</text>
-      </g>
-
-      <!-- Floating Pill Card 3 (Bottom-Left): Master Sheet Sync -->
-      <g transform="translate(36, 274)" filter="url(#cardShadow)">
-        <rect width="192" height="52" rx="14" fill="#ffffff" stroke="#f3e8dc"/>
-        <rect x="10" y="10" width="32" height="32" rx="10" fill="#ffedd5"/>
-        <text x="20" y="31" fill="#ea580c" font-family="sans-serif" font-size="14" font-weight="800">⇄</text>
-        <text x="50" y="24" fill="#171821" font-family="sans-serif" font-size="11" font-weight="700">Master Sheet Synced</text>
-        <text x="50" y="39" fill="#78716c" font-family="sans-serif" font-size="9.5">Execution Advisor active</text>
-      </g>
-
-      <!-- Floating Pill Card 4 (Bottom-Right): A3 Executive PDF -->
-      <g transform="translate(384, 254)" filter="url(#cardShadow)">
-        <rect width="192" height="52" rx="14" fill="#ffffff" stroke="#f3e8dc"/>
-        <rect x="10" y="10" width="32" height="32" rx="10" fill="#fef3c7"/>
-        <text x="19" y="30" fill="#d97706" font-family="sans-serif" font-size="13" font-weight="800">★</text>
-        <text x="50" y="24" fill="#171821" font-family="sans-serif" font-size="11" font-weight="700">A3 Executive PDF</text>
-        <text x="50" y="39" fill="#78716c" font-family="sans-serif" font-size="9.5">1-Click Report + Gallery</text>
-      </g>
+      <circle cx="310" cy="184" r="134" fill="#fde7ce" stroke="#f5cfa6" stroke-width="1.5"/>
+      <rect x="185" y="96" width="250" height="168" rx="16" fill="#ffffff" stroke="#f1e4d6" stroke-width="1.5"/>
     </svg>"""
     b64_svg = base64.b64encode(svg_markup.encode("utf-8")).decode("ascii")
     return f'<img src="data:image/svg+xml;base64,{b64_svg}" alt="CognoSpace STEAM Studio" style="width:100%; height:auto; display:block;" />'
+
+
+def render_animated_studio_hero(
+    school_name: str = "",
+    active_stage: int = -1,
+    status_text: str = "",
+    height: int = 196,
+) -> None:
+    """
+    Renders an interactive, 60fps JavaScript-animated CognoQuest-style Studio Hero Banner
+    for the logged-in workspace with flowing SVG data-stream connectors, floating pipeline
+    cards, cursor parallax, and live session state awareness.
+    """
+    cfg_json = json.dumps({
+        "school": school_name,
+        "activeStage": active_stage,
+        "statusText": status_text,
+    })
+    hero_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  html, body {{
+    width: 100%;
+    height: 100%;
+    background: transparent !important;
+    overflow: hidden;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    user-select: none;
+  }}
+  .hero-shell {{
+    position: relative;
+    margin: 6px 2px 10px 2px;
+    padding: 20px 26px;
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1.5px solid #f1e4d6;
+    box-shadow: 0 12px 32px rgba(23, 24, 33, 0.05), 0 2px 8px rgba(234, 88, 12, 0.04);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 22px;
+    overflow: hidden;
+  }}
+  .hero-aura {{
+    position: absolute;
+    right: -40px;
+    top: -60px;
+    width: 340px;
+    height: 280px;
+    background: radial-gradient(circle, rgba(251, 146, 60, 0.16) 0%, rgba(251, 146, 60, 0) 70%);
+    pointer-events: none;
+    z-index: 0;
+  }}
+  .hero-left {{
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    max-width: 650px;
+    flex: 1 1 380px;
+  }}
+  .eyebrow-row {{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }}
+  .eyebrow-pill {{
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: #fff9f2;
+    border: 1px solid #fed7aa;
+    color: #d95d16;
+    padding: 4px 13px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }}
+  .pulse-dot {{
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #ea580c;
+    box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.55);
+    animation: beaconPulse 1.8s infinite;
+  }}
+  @keyframes beaconPulse {{
+    0% {{ box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.55); }}
+    70% {{ box-shadow: 0 0 0 7px rgba(234, 88, 12, 0); }}
+    100% {{ box-shadow: 0 0 0 0 rgba(234, 88, 12, 0); }}
+  }}
+  .school-chip {{
+    display: none;
+    align-items: center;
+    gap: 5px;
+    background: #171821;
+    color: #ffffff;
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+  }}
+  .hero-title {{
+    font-size: clamp(22px, 2.2vw, 31px);
+    font-weight: 800;
+    line-height: 1.15;
+    color: #171821;
+    letter-spacing: -0.03em;
+  }}
+  .hl-orange {{
+    color: #e86a17;
+    position: relative;
+    display: inline-block;
+  }}
+  .hl-orange::after {{
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: -2px;
+    height: 4px;
+    width: 100%;
+    background: linear-gradient(90deg, #f97316, #ea580c);
+    border-radius: 99px;
+    transform-origin: left center;
+    animation: drawUnderline 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }}
+  @keyframes drawUnderline {{
+    from {{ transform: scaleX(0); }}
+    to {{ transform: scaleX(1); }}
+  }}
+  .hl-indigo {{ color: #4c4975; }}
+  .hero-sub {{
+    font-size: 13.5px;
+    color: #57534e;
+    line-height: 1.45;
+  }}
+  .hero-sub strong {{ color: #171821; font-weight: 700; }}
+
+  /* Right Interactive Animated Pipeline Deck */
+  .pipeline-wrap {{
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    flex-shrink: 0;
+  }}
+  .pipeline-track {{
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }}
+  .connector-svg {{
+    position: absolute;
+    top: 50%;
+    left: 30px;
+    right: 30px;
+    height: 16px;
+    transform: translateY(-50%);
+    z-index: 0;
+    pointer-events: none;
+    width: calc(100% - 60px);
+  }}
+  .flow-line {{
+    stroke: #fdba74;
+    stroke-width: 2.2;
+    stroke-dasharray: 6 6;
+    animation: dashFlow 1.15s linear infinite;
+  }}
+  @keyframes dashFlow {{
+    to {{ stroke-dashoffset: -12; }}
+  }}
+  .stage-card {{
+    position: relative;
+    z-index: 2;
+    background: #ffffff;
+    border: 1.5px solid #efe5da;
+    border-radius: 16px;
+    padding: 10px 13px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 156px;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(23, 24, 33, 0.045);
+    transition: border-color 0.22s ease, box-shadow 0.22s ease;
+    will-change: transform;
+  }}
+  .stage-card.active,
+  .stage-card:hover {{
+    border-color: #f97316;
+    box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.14), 0 10px 22px rgba(23, 24, 33, 0.09);
+  }}
+  .s-icon {{
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    position: relative;
+  }}
+  .s-icon.mint {{ background: #dcfce7; color: #16a34a; }}
+  .s-icon.peach {{ background: #ffedd5; color: #ea580c; }}
+  .s-icon.indigo {{ background: #ede9fe; color: #4c4975; }}
+  .stage-card.active .s-icon::after {{
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 12px;
+    border: 1.5px solid currentColor;
+    opacity: 0.4;
+    animation: pingRing 1.5s ease-out infinite;
+  }}
+  @keyframes pingRing {{
+    0% {{ transform: scale(0.95); opacity: 0.55; }}
+    100% {{ transform: scale(1.18); opacity: 0; }}
+  }}
+  .mini-bars {{
+    display: flex;
+    align-items: flex-end;
+    gap: 2.5px;
+    height: 16px;
+  }}
+  .mini-bars span {{
+    width: 3.5px;
+    border-radius: 2px;
+    background: #ea580c;
+    transition: height 0.4s ease;
+  }}
+  .s-txt {{
+    display: flex;
+    flex-direction: column;
+    line-height: 1.22;
+  }}
+  .s-step {{
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #e86a17;
+    text-transform: uppercase;
+  }}
+  .s-title {{
+    font-size: 12px;
+    font-weight: 800;
+    color: #171821;
+    white-space: nowrap;
+  }}
+  .s-sub {{
+    font-size: 10px;
+    font-weight: 600;
+    color: #78716c;
+    white-space: nowrap;
+  }}
+  .telemetry-ticker {{
+    background: #fff9f2;
+    border: 1px solid #fed7aa;
+    border-radius: 999px;
+    padding: 4px 13px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #9a3412;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }}
+  @media (max-width: 980px) {{
+    .pipeline-wrap {{ display: none; }}
+  }}
+</style>
+</head>
+<body>
+  <div class="hero-shell" id="heroShell">
+    <div class="hero-aura"></div>
+    <div class="hero-left">
+      <div class="eyebrow-row">
+        <span class="eyebrow-pill"><span class="pulse-dot"></span>COGNOSPACE ANALYTICS · STEAM STUDIO 3.0</span>
+        <span class="school-chip" id="schoolChip"></span>
+      </div>
+      <h1 class="hero-title">
+        Monthly STEAM <span class="hl-orange">Delivery</span> Dashboard <span class="hl-indigo">Studio</span>.
+      </h1>
+      <p class="hero-sub">
+        <strong>Validate school trackers</strong>, explore <strong>live interactive metrics</strong>, and export <strong>A3 Executive PDFs</strong> synced to one master curriculum.
+      </p>
+    </div>
+
+    <div class="pipeline-wrap">
+      <div class="pipeline-track">
+        <svg class="connector-svg" viewBox="0 0 360 16" preserveAspectRatio="none">
+          <line class="flow-line" x1="0" y1="8" x2="360" y2="8" />
+        </svg>
+
+        <div class="stage-card" data-idx="0">
+          <div class="s-icon mint">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </div>
+          <div class="s-txt">
+            <span class="s-step">Stage 01</span>
+            <span class="s-title">Smart Validator</span>
+            <span class="s-sub">Dates &amp; Spellings</span>
+          </div>
+        </div>
+
+        <div class="stage-card" data-idx="1">
+          <div class="s-icon peach">
+            <div class="mini-bars" id="heroMiniBars">
+              <span style="height:55%"></span>
+              <span style="height:95%"></span>
+              <span style="height:70%"></span>
+            </div>
+          </div>
+          <div class="s-txt">
+            <span class="s-step">Stage 02</span>
+            <span class="s-title">Live Studio</span>
+            <span class="s-sub">Interactive Charts</span>
+          </div>
+        </div>
+
+        <div class="stage-card" data-idx="2">
+          <div class="s-icon indigo">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+            </svg>
+          </div>
+          <div class="s-txt">
+            <span class="s-step">Stage 03</span>
+            <span class="s-title">A3 Executive PDF</span>
+            <span class="s-sub">Report + Gallery</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="telemetry-ticker">
+        <span>✦</span>
+        <span id="tickerMsg">Pipeline Ready · Upload school_feedback.xlsx to begin</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function() {{
+      const CFG = {cfg_json};
+      const cards = Array.from(document.querySelectorAll(".stage-card"));
+      const tickerMsg = document.getElementById("tickerMsg");
+      const schoolChip = document.getElementById("schoolChip");
+      const miniBars = Array.from(document.querySelectorAll("#heroMiniBars span"));
+      const shell = document.getElementById("heroShell");
+
+      if (CFG.school) {{
+        schoolChip.style.display = "inline-flex";
+        schoolChip.textContent = "🏫 " + CFG.school;
+      }}
+
+      const defaultNotes = [
+        "Stage 01 · Auto-verifies DD/MM/YYYY dates, Done cells & official curriculum spellings",
+        "Stage 02 · Real-time Altair grade velocity, sub-module donut & module mix slicers",
+        "Stage 03 · Renders print-ready A3 Landscape Executive PDF + photo gallery & syncs Master DB"
+      ];
+
+      let curStage = CFG.activeStage >= 0 ? CFG.activeStage : 0;
+      const lockedBySession = CFG.activeStage >= 0;
+      let hovered = false;
+
+      function setStage(idx, customNote) {{
+        curStage = idx;
+        cards.forEach((c, i) => c.classList.toggle("active", i === idx));
+        tickerMsg.textContent = customNote || defaultNotes[idx];
+        const barSets = [[45, 85, 62], [82, 52, 100], [65, 95, 78]];
+        const bs = barSets[idx % barSets.length];
+        miniBars.forEach((b, bi) => {{ b.style.height = bs[bi] + "%"; }});
+      }}
+
+      setStage(curStage, CFG.statusText || defaultNotes[curStage]);
+
+      cards.forEach((card, idx) => {{
+        card.addEventListener("mouseenter", () => {{
+          hovered = true;
+          setStage(idx, defaultNotes[idx]);
+        }});
+        card.addEventListener("click", () => {{
+          hovered = true;
+          setStage(idx, defaultNotes[idx]);
+        }});
+        card.addEventListener("mouseleave", () => {{
+          hovered = false;
+          if (lockedBySession) {{
+            setStage(CFG.activeStage, CFG.statusText || defaultNotes[CFG.activeStage]);
+          }}
+        }});
+      }});
+
+      setInterval(() => {{
+        if (!hovered && !lockedBySession) {{
+          setStage((curStage + 1) % 3);
+        }} else if (!hovered && lockedBySession) {{
+          miniBars.forEach((b) => {{
+            b.style.height = (42 + Math.round(Math.random() * 56)) + "%";
+          }});
+        }}
+      }}, 2600);
+
+      let tx = 0, ty = 0, cx = 0, cy = 0;
+      shell.addEventListener("mousemove", (e) => {{
+        const r = shell.getBoundingClientRect();
+        tx = ((e.clientX - r.left) / r.width - 0.5) * 2;
+        ty = ((e.clientY - r.top) / r.height - 0.5) * 2;
+      }});
+      shell.addEventListener("mouseleave", () => {{ tx = 0; ty = 0; }});
+
+      function animate(now) {{
+        const t = now * 0.002;
+        cx += (tx - cx) * 0.08;
+        cy += (ty - cy) * 0.08;
+        cards.forEach((card, i) => {{
+          const bob = Math.sin(t + i * 1.4) * 2.4;
+          const lift = card.classList.contains("active") ? -2.5 : 0;
+          card.style.transform = `translate3d(${{cx * (3 + i)}}px, ${{bob + lift + cy * 2.5}}px, 0)`;
+        }});
+        requestAnimationFrame(animate);
+      }}
+      requestAnimationFrame(animate);
+    }})();
+  </script>
+</body>
+</html>"""
+    components.html(hero_html, height=height, scrolling=False)
+
+
+def render_animated_kpi_cards(
+    cards: list[dict[str, Any]],
+    default_hint: str = "Hover or tap any KPI card above to inspect its exact Excel calculation rule",
+    show_formula_bar: bool = True,
+    height: int = 174,
+) -> None:
+    """
+    Renders a responsive row of CognoQuest-styled floating white KPI cards with:
+      - 60fps requestAnimationFrame cubic-ease-out number count-up
+      - Staggered card entrance & tactile orange-halo hover elevation
+      - Animated SVG circular progress ring on percentage cards (ring_pct)
+      - Animated bottom accent progress bar
+      - Optional zero-clipping interactive formula telemetry bar below the cards
+    """
+    payload = json.dumps({
+        "cards": cards,
+        "defaultHint": default_hint,
+        "showBar": show_formula_bar,
+    })
+    kpi_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  html, body {{
+    width: 100%;
+    height: 100%;
+    background: transparent !important;
+    overflow: hidden;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    user-select: none;
+  }}
+  .deck-wrap {{
+    padding: 6px 2px 8px 2px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }}
+  .kpi-grid {{
+    display: grid;
+    gap: 13px;
+    width: 100%;
+  }}
+  .kpi-card {{
+    position: relative;
+    background: #ffffff;
+    border: 1.5px solid #efe4d8;
+    border-radius: 18px;
+    padding: 13px 15px 14px 15px;
+    box-shadow: 0 6px 18px rgba(23, 24, 33, 0.04);
+    overflow: hidden;
+    cursor: pointer;
+    opacity: 0;
+    transform: translateY(10px);
+    animation: cardEnter 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+  }}
+  @keyframes cardEnter {{
+    to {{ opacity: 1; transform: translateY(0); }}
+  }}
+  .kpi-card:hover,
+  .kpi-card.active {{
+    transform: translateY(-3px) !important;
+    border-color: #fb923c;
+    box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.13), 0 12px 26px rgba(23, 24, 33, 0.09);
+  }}
+  .kpi-top {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }}
+  .kpi-lbl-wrap {{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }}
+  .kpi-ico {{
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }}
+  .kpi-ico.sky     {{ background: #e0f2fe; color: #0284c7; }}
+  .kpi-ico.orange  {{ background: #ffedd5; color: #ea580c; }}
+  .kpi-ico.indigo  {{ background: #ede9fe; color: #4c4975; }}
+  .kpi-ico.rose    {{ background: #ffe4e6; color: #e11d48; }}
+  .kpi-ico.emerald {{ background: #dcfce7; color: #16a34a; }}
+
+  .kpi-lbl {{
+    font-size: 12px;
+    font-weight: 700;
+    color: #57534e;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }}
+  .kpi-qmark {{
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #faf5ef;
+    border: 1px solid #e7ded4;
+    color: #78716c;
+    font-size: 10px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.2s ease, color 0.2s ease;
+  }}
+  .kpi-card:hover .kpi-qmark,
+  .kpi-card.active .kpi-qmark {{
+    background: #ea580c;
+    border-color: #ea580c;
+    color: #ffffff;
+  }}
+  .kpi-main {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }}
+  .kpi-val-group {{
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }}
+  .kpi-val {{
+    font-size: 26px;
+    font-weight: 800;
+    color: #171821;
+    line-height: 1.08;
+    letter-spacing: -0.025em;
+    font-variant-numeric: tabular-nums;
+  }}
+  .kpi-badge {{
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    color: #c2410c;
+    white-space: nowrap;
+  }}
+  .ring-box {{
+    position: relative;
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+  }}
+  .ring-svg {{
+    width: 42px;
+    height: 42px;
+    transform: rotate(-90deg);
+  }}
+  .ring-bg {{
+    fill: none;
+    stroke: #ece6df;
+    stroke-width: 5;
+  }}
+  .ring-fg {{
+    fill: none;
+    stroke: #16a34a;
+    stroke-width: 5;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+  }}
+  .kpi-bar-track {{
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3.5px;
+    background: #f5efe8;
+  }}
+  .kpi-bar-fill {{
+    height: 100%;
+    width: 0%;
+    border-radius: 0 3px 3px 0;
+    transition: width 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  }}
+  .kpi-bar-fill.sky     {{ background: #0284c7; }}
+  .kpi-bar-fill.orange  {{ background: #ea580c; }}
+  .kpi-bar-fill.indigo  {{ background: #4c4975; }}
+  .kpi-bar-fill.rose    {{ background: #e11d48; }}
+  .kpi-bar-fill.emerald {{ background: #16a34a; }}
+
+  .formula-bar {{
+    background: rgba(255, 249, 242, 0.95);
+    border: 1px solid #fed7aa;
+    border-radius: 999px;
+    padding: 6px 15px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #7c2d12;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }}
+  .formula-spark {{
+    color: #ea580c;
+    font-weight: 800;
+    flex-shrink: 0;
+  }}
+  .formula-txt {{
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }}
+  @media (max-width: 820px) {{
+    .kpi-val {{ font-size: 20px; }}
+    .kpi-card {{ padding: 10px 11px; }}
+  }}
+</style>
+</head>
+<body>
+  <div class="deck-wrap">
+    <div class="kpi-grid" id="kpiGrid"></div>
+    <div class="formula-bar" id="formulaBar" style="display:none;">
+      <span class="formula-spark">✦</span>
+      <span class="formula-txt" id="formulaTxt"></span>
+    </div>
+  </div>
+
+  <script>
+    (function() {{
+      const DATA = {payload};
+      const cards = DATA.cards || [];
+      const grid = document.getElementById("kpiGrid");
+      const formulaBar = document.getElementById("formulaBar");
+      const formulaTxt = document.getElementById("formulaTxt");
+      const esc = (s) => String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+
+      grid.style.gridTemplateColumns = `repeat(${{Math.max(1, cards.length)}}, minmax(0, 1fr))`;
+
+      if (DATA.showBar) {{
+        formulaBar.style.display = "flex";
+        formulaTxt.textContent = DATA.defaultHint;
+      }}
+
+      const ICONS = {{
+        layers: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+        sparkles: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>',
+        calendar: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y2="10" y1="10"/><path d="m9 16 2 2 4-4"/></svg>',
+        alert: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>',
+        ring: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>'
+      }};
+
+      function countUp(el, target, suffix, duration) {{
+        const start = performance.now();
+        const isFloat = !Number.isInteger(target);
+        function step(now) {{
+          const p = Math.min(1, (now - start) / duration);
+          const eased = 1 - Math.pow(1 - p, 3);
+          const cur = target * eased;
+          const formatted = isFloat ? cur.toFixed(1) : Math.round(cur).toLocaleString();
+          el.textContent = formatted + (suffix || "");
+          if (p < 1) requestAnimationFrame(step);
+        }}
+        requestAnimationFrame(step);
+      }}
+
+      cards.forEach((c, idx) => {{
+        const accent = c.accent || "orange";
+        const cardEl = document.createElement("div");
+        cardEl.className = "kpi-card";
+        cardEl.style.animationDelay = `${{idx * 65}}ms`;
+
+        const hasRing = typeof c.ring_pct === "number";
+        const C = 2 * Math.PI * 16;
+        const ringHtml = hasRing
+          ? `<div class="ring-box">
+               <svg class="ring-svg" viewBox="0 0 42 42">
+                 <circle class="ring-bg" cx="21" cy="21" r="16"></circle>
+                 <circle class="ring-fg" id="ringFg_${{idx}}" cx="21" cy="21" r="16"
+                   stroke-dasharray="${{C.toFixed(2)}}" stroke-dashoffset="${{C.toFixed(2)}}"></circle>
+               </svg>
+             </div>`
+          : "";
+
+        const badgeHtml = c.badge ? `<span class="kpi-badge">${{esc(c.badge)}}</span>` : "";
+        const qmarkHtml = c.help ? `<span class="kpi-qmark" title="${{esc(c.help)}}">?</span>` : "";
+
+        cardEl.innerHTML = `
+          <div class="kpi-top">
+            <div class="kpi-lbl-wrap">
+              <div class="kpi-ico ${{esc(accent)}}">${{ICONS[c.icon] || ICONS.sparkles}}</div>
+              <span class="kpi-lbl">${{esc(c.label)}}</span>
+            </div>
+            ${{qmarkHtml}}
+          </div>
+          <div class="kpi-main">
+            <div class="kpi-val-group">
+              <span class="kpi-val" id="kpiVal_${{idx}}">0</span>
+              ${{badgeHtml}}
+            </div>
+            ${{ringHtml}}
+          </div>
+          <div class="kpi-bar-track">
+            <div class="kpi-bar-fill ${{esc(accent)}}" id="kpiBar_${{idx}}"></div>
+          </div>
+        `;
+
+        grid.appendChild(cardEl);
+
+        const valEl = document.getElementById(`kpiVal_${{idx}}`);
+        const barEl = document.getElementById(`kpiBar_${{idx}}`);
+
+        setTimeout(() => {{
+          countUp(valEl, Number(c.value) || 0, c.suffix || "", 780);
+          const barPct = hasRing ? Math.min(100, Math.max(8, c.ring_pct)) : 100;
+          barEl.style.width = barPct + "%";
+          if (hasRing) {{
+            const ringFg = document.getElementById(`ringFg_${{idx}}`);
+            const pct = Math.min(100, Math.max(0, Number(c.ring_pct) || 0));
+            ringFg.style.strokeDashoffset = String(C * (1 - pct / 100));
+          }}
+        }}, 80 + idx * 65);
+
+        if (DATA.showBar && c.help) {{
+          const showHelp = () => {{
+            Array.from(grid.children).forEach(ch => ch.classList.remove("active"));
+            cardEl.classList.add("active");
+            formulaTxt.innerHTML = `<strong>${{esc(c.label)}}:</strong> ${{esc(c.help)}}`;
+          }};
+          cardEl.addEventListener("mouseenter", showHelp);
+          cardEl.addEventListener("click", showHelp);
+          cardEl.addEventListener("mouseleave", () => {{
+            cardEl.classList.remove("active");
+            formulaTxt.textContent = DATA.defaultHint;
+          }});
+        }}
+      }});
+    }})();
+  </script>
+</body>
+</html>"""
+    components.html(kpi_html, height=height, scrolling=False)
 
 
 def enforce_org_login() -> dict[str, str]:
@@ -283,7 +990,6 @@ def enforce_org_login() -> dict[str, str]:
     }
 
     if not st.user.is_logged_in:
-        hero_visual_html = _build_login_hero_visual()
         ui_logo_uri = _get_ui_logo_data_uri()
         brand_logo_html = (
             f'<img src="{ui_logo_uri}" alt="CognoSpace" style="height:52px; width:auto; display:block; margin-bottom:1.6rem;" />'
@@ -300,6 +1006,12 @@ def enforce_org_login() -> dict[str, str]:
             div[data-testid="stToolbar"],
             div[data-testid="stDecoration"] {
                 display: none !important;
+            }
+            div[data-testid="stCustomComponentV1"],
+            div[data-testid="stCustomComponentV1"] > iframe,
+            iframe {
+                background: transparent !important;
+                border: none !important;
             }
             .stApp,
             section[data-testid="stMain"] {
@@ -372,7 +1084,7 @@ def enforce_org_login() -> dict[str, str]:
                 font-size: 1.02rem;
                 line-height: 1.65;
                 color: #57534e !important;
-                margin: 0 0 1.4rem 0;
+                margin: 0 0 0.3rem 0;
                 max-width: 530px;
             }
             .cq-hero-lead strong {
@@ -383,7 +1095,7 @@ def enforce_org_login() -> dict[str, str]:
                 display: flex;
                 align-items: center;
                 gap: 2.2rem;
-                margin-top: 1.2rem;
+                margin-top: 0.3rem;
                 padding-top: 1.1rem;
                 border-top: 1px solid rgba(234, 88, 12, 0.14);
             }
@@ -481,22 +1193,31 @@ def enforce_org_login() -> dict[str, str]:
                         <strong>Validate Excel logs</strong>, explore <strong>interactive grade analytics</strong>,
                         and export executive <strong>A3 PDF reports</strong> synced to one master curriculum.
                     </p>
-                    <div style="max-width:560px;">
-                        {hero_visual_html}
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            if render_animated_login_hero is not None:
+                render_animated_login_hero(height=385)
+            else:
+                st.markdown(
+                    f'<div style="max-width:560px;">{_build_login_hero_visual()}</div>',
+                    unsafe_allow_html=True,
+                )
+            st.markdown(
+                """
+                <div class="cq-stats-strip">
+                    <div class="cq-stat-item">
+                        <div class="cq-stat-num orange">200+</div>
+                        <div class="cq-stat-lbl">Partner Schools</div>
                     </div>
-                    <div class="cq-stats-strip">
-                        <div class="cq-stat-item">
-                            <div class="cq-stat-num orange">200+</div>
-                            <div class="cq-stat-lbl">Partner Schools</div>
-                        </div>
-                        <div class="cq-stat-item">
-                            <div class="cq-stat-num">650+</div>
-                            <div class="cq-stat-lbl">STEAM Activities</div>
-                        </div>
-                        <div class="cq-stat-item">
-                            <div class="cq-stat-num">1-Click</div>
-                            <div class="cq-stat-lbl">A3 Executive PDF</div>
-                        </div>
+                    <div class="cq-stat-item">
+                        <div class="cq-stat-num">650+</div>
+                        <div class="cq-stat-lbl">STEAM Activities</div>
+                    </div>
+                    <div class="cq-stat-item">
+                        <div class="cq-stat-num">1-Click</div>
+                        <div class="cq-stat-lbl">A3 Executive PDF</div>
                     </div>
                 </div>
                 """,
@@ -574,6 +1295,11 @@ st.markdown(
     div[data-testid="stDecoration"] {
         display: none !important;
     }
+    div[data-testid="stCustomComponentV1"],
+    div[data-testid="stCustomComponentV1"] > iframe {
+        background: transparent !important;
+        border: none !important;
+    }
 
     /* Warm Cream Micro-Dot Canvas (CognoQuest Signature Background) */
     .stApp {
@@ -619,116 +1345,6 @@ st.markdown(
         border-color: #e86a17 !important;
         box-shadow: 0 0 0 4px rgba(232, 106, 23, 0.18), 0 8px 20px rgba(232, 106, 23, 0.28) !important;
         transform: translateY(-1px) !important;
-    }
-
-    /* Studio Hero Card */
-    .cq-studio-hero {
-        background: rgba(255, 255, 255, 0.88);
-        backdrop-filter: blur(12px);
-        border: 1px solid #f1e4d6;
-        border-radius: 24px;
-        padding: 1.65rem 2.2rem;
-        margin-bottom: 1.35rem;
-        box-shadow: 0 12px 34px rgba(23, 24, 33, 0.045), 0 2px 8px rgba(234, 88, 12, 0.04);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1.75rem;
-        flex-wrap: wrap;
-    }
-    .cq-hero-left {
-        display: flex;
-        flex-direction: column;
-        gap: 0.45rem;
-        max-width: 720px;
-    }
-    .cq-eyebrow-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        width: fit-content;
-        background: #fff9f2;
-        border: 1px solid #fed7aa;
-        color: #d95d16;
-        padding: 4px 14px;
-        border-radius: 999px;
-        font-size: 0.72rem;
-        font-weight: 800;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-    }
-    .cq-studio-title {
-        font-size: clamp(1.65rem, 2.4vw, 2.2rem);
-        font-weight: 800;
-        line-height: 1.16;
-        color: #171821;
-        margin: 0;
-        letter-spacing: -0.03em;
-    }
-    .cq-highlight-orange {
-        color: #e86a17;
-        position: relative;
-        display: inline-block;
-    }
-    .cq-highlight-orange::after {
-        content: "";
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: -2px;
-        height: 4px;
-        background: linear-gradient(90deg, #f97316, #ea580c);
-        border-radius: 99px;
-    }
-    .cq-highlight-indigo {
-        color: #4c4975;
-    }
-    .cq-studio-sub {
-        font-size: 0.92rem;
-        color: #57534e;
-        margin: 0.15rem 0 0 0;
-        line-height: 1.5;
-    }
-    .cq-feature-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px;
-        align-items: center;
-    }
-    .cq-fchip {
-        background: #ffffff;
-        border: 1px solid #efe5da;
-        border-radius: 14px;
-        padding: 8px 13px;
-        display: flex;
-        align-items: center;
-        gap: 9px;
-        box-shadow: 0 4px 12px rgba(23, 24, 33, 0.04);
-    }
-    .cq-fchip-icon {
-        width: 28px;
-        height: 28px;
-        border-radius: 8px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 0.85rem;
-        font-weight: 800;
-        flex-shrink: 0;
-    }
-    .cq-fchip-txt {
-        display: flex;
-        flex-direction: column;
-        line-height: 1.2;
-    }
-    .cq-fchip-title {
-        font-size: 0.78rem;
-        font-weight: 700;
-        color: #171821;
-    }
-    .cq-fchip-sub {
-        font-size: 0.68rem;
-        color: #78716c;
     }
 
     /* Segmented Floating Pill Navigation Tabs */
@@ -841,7 +1457,7 @@ st.markdown(
         box-shadow: 0 6px 16px rgba(234, 88, 12, 0.1) !important;
     }
 
-    /* Floating White KPI Metric Cards */
+    /* Floating White KPI Metric Cards (Fallback / Guide Reference) */
     div[data-testid="stMetric"] {
         background: #ffffff !important;
         border: 1px solid #efe4d8 !important;
@@ -1930,45 +2546,38 @@ with nav_right:
             unsafe_allow_html=True,
         )
 
-# ── CognoQuest-Inspired Studio Hero Banner ──
-st.markdown(
-    """
-    <div class="cq-studio-hero" style="margin-top:0.8rem;">
-        <div class="cq-hero-left">
-            <div class="cq-eyebrow-pill">✦ COGNOSPACE ANALYTICS · STEAM STUDIO 3.0</div>
-            <h1 class="cq-studio-title">
-                Monthly STEAM <span class="cq-highlight-orange">Delivery</span> Dashboard <span class="cq-highlight-indigo">Studio</span>.
-            </h1>
-            <p class="cq-studio-sub">
-                <strong>Validate school trackers</strong>, explore <strong>live interactive metrics</strong>, and export <strong>A3 Executive PDFs</strong> synced to one master curriculum.
-            </p>
-        </div>
-        <div class="cq-feature-chips">
-            <div class="cq-fchip">
-                <div class="cq-fchip-icon" style="background:#dcfce7; color:#16a34a;">✓</div>
-                <div class="cq-fchip-txt">
-                    <span class="cq-fchip-title">Smart Validator</span>
-                    <span class="cq-fchip-sub">Dates &amp; Spellings</span>
-                </div>
-            </div>
-            <div class="cq-fchip">
-                <div class="cq-fchip-icon" style="background:#ffedd5; color:#ea580c;">◈</div>
-                <div class="cq-fchip-txt">
-                    <span class="cq-fchip-title">Live Studio</span>
-                    <span class="cq-fchip-sub">Interactive Charts</span>
-                </div>
-            </div>
-            <div class="cq-fchip">
-                <div class="cq-fchip-icon" style="background:#ede9fe; color:#4c4975;">★</div>
-                <div class="cq-fchip-txt">
-                    <span class="cq-fchip-title">A3 Executive PDF</span>
-                    <span class="cq-fchip-sub">Report + Gallery</span>
-                </div>
-            </div>
-        </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
+# ── Animated CognoQuest-Inspired Studio Hero Banner (Live Session State Aware) ──
+hero_school_lbl = (
+    st.session_state.get("generated_report", {}).get("school_name")
+    or qp.get("school", "")
+).strip()
+
+if "generated_report" in st.session_state:
+    rep_meta = st.session_state["generated_report"]
+    hero_stage_idx = 2
+    hero_status_msg = (
+        f"Stage 03 Active · {rep_meta['report_month']} {rep_meta['academic_year']} A3 Executive PDF preview ready!"
+    )
+elif "validation_report" in st.session_state:
+    v_meta = st.session_state["validation_report"]
+    hero_stage_idx = 0
+    hero_status_msg = (
+        f"Stage 01 Alert · {v_meta['total_errors']} workbook item(s) flagged — download checklist below"
+    )
+elif (draft_dir / "feedback.xlsx").exists():
+    hero_stage_idx = 1
+    hero_status_msg = (
+        "Stage 02 Unlocked · Saved workbook detected — explore Live Interactive Analytics anytime"
+    )
+else:
+    hero_stage_idx = -1
+    hero_status_msg = ""
+
+render_animated_studio_hero(
+    school_name=hero_school_lbl,
+    active_stage=hero_stage_idx,
+    status_text=hero_status_msg,
+    height=196,
 )
 
 # ── Main Segmented Pill Navigation Tabs ──
@@ -2521,31 +3130,49 @@ with tab_generate:
 
         mk = rep["monthly_kpis"]
         ck = rep["cumulative_kpis"]
-        k1, k2, k3, k4, k5 = st.columns(5)
-        k1.metric(
-            "Grades Covered",
-            f"{mk['grades_covered']} ({mk['grades_range']})",
-            help="Distinct active grades with at least one conducted session (Class Conducted = 1) in this reporting month.",
-        )
-        k2.metric(
-            "Monthly Activities",
-            mk["total_activities"],
-            help="Unique (Grade, Activity Performed) pairs with Class Conducted = 1 and a filled Sub Module in this reporting month.",
-        )
-        k3.metric(
-            "Monthly Sessions",
-            mk["total_sessions"],
-            help="Total conducted class rows (Class Conducted = 1) in the Feedback sheet during this reporting month.",
-        )
-        k4.metric(
-            "Monthly No-Shows",
-            mk["total_no_shows"],
-            help="Total scheduled class rows marked Class Conducted = 0 during this reporting month.",
-        )
-        k5.metric(
-            "YTD Completion",
-            f"{ck['completion_rate']}%",
-            help="Lessons across all Grade tabs with at least one section marked Done up to the Report End Date ÷ Total planned lessons for the full academic year.",
+        render_animated_kpi_cards(
+            cards=[
+                {
+                    "label": "Grades Covered",
+                    "value": int(mk["grades_covered"]),
+                    "badge": str(mk["grades_range"]),
+                    "accent": "sky",
+                    "icon": "layers",
+                    "help": "Distinct active grades with at least one conducted session (Class Conducted = 1) in this reporting month.",
+                },
+                {
+                    "label": "Monthly Activities",
+                    "value": int(mk["total_activities"]),
+                    "accent": "orange",
+                    "icon": "sparkles",
+                    "help": "Unique (Grade, Activity Performed) pairs with Class Conducted = 1 and a filled Sub Module in this reporting month.",
+                },
+                {
+                    "label": "Monthly Sessions",
+                    "value": int(mk["total_sessions"]),
+                    "accent": "indigo",
+                    "icon": "calendar",
+                    "help": "Total conducted class rows (Class Conducted = 1) in the Feedback sheet during this reporting month.",
+                },
+                {
+                    "label": "Monthly No-Shows",
+                    "value": int(mk["total_no_shows"]),
+                    "accent": "rose",
+                    "icon": "alert",
+                    "help": "Total scheduled class rows marked Class Conducted = 0 during this reporting month.",
+                },
+                {
+                    "label": "YTD Completion",
+                    "value": int(ck["completion_rate"]),
+                    "suffix": "%",
+                    "ring_pct": float(ck["completion_rate"]),
+                    "accent": "emerald",
+                    "icon": "ring",
+                    "help": "Lessons across all Grade tabs with at least one section marked Done up to the Report End Date ÷ Total planned lessons for the full academic year.",
+                },
+            ],
+            show_formula_bar=True,
+            height=174,
         )
 
         # ── Web-Portal-Only Intelligence Panel (Not included in PDF) ──
@@ -2684,7 +3311,7 @@ with tab_live:
         """
         <div class="info-card">
         <strong>Explore Your Uploaded Workbook in Real Time!</strong> Filter by Date Window, Grade, Section, or STEAM Module
-        below—and hover over any bar, line point, or slice to pop it out and inspect live metrics.
+        below—and hover over any KPI card, bar, line point, or slice to inspect live metrics.
         </div>
         """,
         unsafe_allow_html=True,
@@ -2826,33 +3453,49 @@ with tab_live:
 
             live_completion_pct = round((completed_lessons_cnt / total_planned_lessons) * 100) if total_planned_lessons > 0 else 0
 
-            lk1, lk2, lk3, lk4, lk5 = st.columns(5)
-            lk1.metric(
-                "Active Grades",
-                live_grades_cov,
-                help="Distinct grades with at least one conducted session in the filtered window.",
-            )
-            lk2.metric(
-                "Unique Activities",
-                live_unique_acts,
-                help="Unique (Grade, Activity) pairs conducted with a filled Sub Module in the filtered window.",
-            )
-            lk3.metric(
-                "Conducted Sessions",
-                live_sessions_cnt,
-                help="Total conducted class rows (Class Conducted = 1) matching your filters.",
-            )
-            lk4.metric(
-                "Scheduled No-Shows",
-                live_noshows_cnt,
-                help="Total cancelled/holiday scheduled class rows (Class Conducted = 0) matching your filters.",
-            )
-            lk5.metric(
-                "Completion Rate",
-                f"{live_completion_pct}%",
-                delta=f"{completed_lessons_cnt}/{total_planned_lessons} lessons",
-                delta_color="off",
-                help="Filtered curriculum lessons with Done dates inside the selected date window ÷ Filtered planned lessons.",
+            render_animated_kpi_cards(
+                cards=[
+                    {
+                        "label": "Active Grades",
+                        "value": int(live_grades_cov),
+                        "accent": "sky",
+                        "icon": "layers",
+                        "help": "Distinct grades with at least one conducted session in the filtered window.",
+                    },
+                    {
+                        "label": "Unique Activities",
+                        "value": int(live_unique_acts),
+                        "accent": "orange",
+                        "icon": "sparkles",
+                        "help": "Unique (Grade, Activity) pairs conducted with a filled Sub Module in the filtered window.",
+                    },
+                    {
+                        "label": "Conducted Sessions",
+                        "value": int(live_sessions_cnt),
+                        "accent": "indigo",
+                        "icon": "calendar",
+                        "help": "Total conducted class rows (Class Conducted = 1) matching your filters.",
+                    },
+                    {
+                        "label": "Scheduled No-Shows",
+                        "value": int(live_noshows_cnt),
+                        "accent": "rose",
+                        "icon": "alert",
+                        "help": "Total cancelled/holiday scheduled class rows (Class Conducted = 0) matching your filters.",
+                    },
+                    {
+                        "label": "Completion Rate",
+                        "value": int(live_completion_pct),
+                        "suffix": "%",
+                        "badge": f"{completed_lessons_cnt}/{total_planned_lessons}",
+                        "ring_pct": float(live_completion_pct),
+                        "accent": "emerald",
+                        "icon": "ring",
+                        "help": "Filtered curriculum lessons with Done dates inside the selected date window ÷ Filtered planned lessons.",
+                    },
+                ],
+                show_formula_bar=True,
+                height=174,
             )
 
             # ── Row 1 of Interactive Studio Charts ──
@@ -3190,11 +3833,36 @@ with tab_advisor:
                 else 0
             )
 
-            m_c1, m_c2, m_c3, m_c4 = st.columns(4)
-            m_c1.metric("Schools in Master DB", total_schools_synced)
-            m_c2.metric("Total Conducted Sessions", total_conducted_master)
-            m_c3.metric("Distinct Activities Tracked", unique_activities_master)
-            m_c4.metric("PTM Showcase Star Sessions", ptm_stars_count)
+            render_animated_kpi_cards(
+                cards=[
+                    {
+                        "label": "Schools in Master DB",
+                        "value": int(total_schools_synced),
+                        "accent": "sky",
+                        "icon": "layers",
+                    },
+                    {
+                        "label": "Total Conducted Sessions",
+                        "value": int(total_conducted_master),
+                        "accent": "indigo",
+                        "icon": "calendar",
+                    },
+                    {
+                        "label": "Distinct Activities Tracked",
+                        "value": int(unique_activities_master),
+                        "accent": "orange",
+                        "icon": "sparkles",
+                    },
+                    {
+                        "label": "PTM Showcase Star Sessions",
+                        "value": int(ptm_stars_count),
+                        "accent": "emerald",
+                        "icon": "ring",
+                    },
+                ],
+                show_formula_bar=False,
+                height=134,
+            )
 
             adv_mode1, adv_mode2 = st.tabs([
                 "🧪 Pre-Class Activity Execution Brief",
@@ -3474,11 +4142,16 @@ with tab_about:
             unsafe_allow_html=True,
         )
 
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Partner Schools", "200+")
-        m2.metric("Students Impacted", "140K+")
-        m3.metric("Hands-On Activities", "650+")
-        m4.metric("States Across India", "10+")
+        render_animated_kpi_cards(
+            cards=[
+                {"label": "Partner Schools", "value": 200, "suffix": "+", "accent": "orange", "icon": "layers"},
+                {"label": "Students Impacted", "value": 140, "suffix": "K+", "accent": "sky", "icon": "sparkles"},
+                {"label": "Hands-On Activities", "value": 650, "suffix": "+", "accent": "indigo", "icon": "calendar"},
+                {"label": "States Across India", "value": 10, "suffix": "+", "accent": "emerald", "icon": "ring"},
+            ],
+            show_formula_bar=False,
+            height=134,
+        )
 
         st.markdown(
             """
